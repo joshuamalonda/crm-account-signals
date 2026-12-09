@@ -1,0 +1,19 @@
+{
+  "customers": [
+    {
+      "customer_key": "example-care-group",
+      "company_name": "Example Care Group",
+      "cqc_provider_ids": [
+        "1-000000001",
+        "1-000000002"
+      ]
+    },
+    {
+      "customer_key": "sample-homecare",
+      "company_name": "Sample Homecare",
+      "cqc_provider_ids": [
+        "1-000000003"
+      ]
+    }
+  ]
+}

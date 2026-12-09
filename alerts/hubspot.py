@@ -1,0 +1,199 @@
+"""Step 4: keep each customer's HubSpot company up to date and create follow-up tasks.
+
+Uses the HubSpot CRM v3 API with a private app access token.
+"""
+
+from datetime import date, datetime, time, timedelta, timezone
+
+from alerts import messages
+from alerts.http_client import send_request
+
+HUBSPOT_API_BASE_URL = "https://api.hubapi.com"
+# Private apps may make 100 calls per 10 seconds; this pause keeps us far below that
+PAUSE_BETWEEN_HUBSPOT_CALLS_SECONDS = 0.2
+# HubSpot's built-in association type id for "task belongs to company"
+TASK_TO_COMPANY_ASSOCIATION_TYPE_ID = 192
+WORKING_DAYS_UNTIL_DUE = 2
+
+# Created by hand in HubSpot; a HubSpot workflow starts an Expansion deal when the date changes
+BRANCH_DATE_PROPERTY = "new_branch_date"
+LATEST_SIGNAL_PROPERTY = "latest_signal"
+EXPECTED_BRANCH_PROPERTY_TYPES = {BRANCH_DATE_PROPERTY: "date", LATEST_SIGNAL_PROPERTY: "string"}
+REQUIRED_SCOPES = ["crm.objects.companies.write"]
+
+ACCOUNT_HEALTH_OPTIONS = ["Healthy", "Needs attention", "Expanding"]
+CUSTOM_COMPANY_PROPERTIES = [
+    {"name": "customer_key", "label": "Customer key", "type": "string", "fieldType": "text"},
+    {"name": "cqc_provider_ids", "label": "CQC provider IDs", "type": "string", "fieldType": "text"},
+    {
+        "name": "account_health",
+        "label": "Account health",
+        "type": "enumeration",
+        "fieldType": "select",
+        "options": [
+            {"label": option, "value": option, "displayOrder": position}
+            for position, option in enumerate(ACCOUNT_HEALTH_OPTIONS)
+        ],
+    },
+    {"name": "last_signal", "label": "Last signal", "type": "string", "fieldType": "textarea"},
+    {"name": "last_signal_date", "label": "Last signal date", "type": "date", "fieldType": "date"},
+]
+
+
+def call_hubspot(method, path, access_token, json_body=None):
+    """Every HubSpot call goes through here so auth and pacing are handled once."""
+    response = send_request(
+        method,
+        f"{HUBSPOT_API_BASE_URL}{path}",
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+        json_body=json_body,
+        pause_seconds=PAUSE_BETWEEN_HUBSPOT_CALLS_SECONDS,
+    )
+    return response.json() if response.content else {}
+
+
+def create_missing_company_properties(access_token):
+    """Create any of our custom company properties that HubSpot does not have yet."""
+    existing_properties = call_hubspot("GET", "/crm/v3/properties/companies", access_token)["results"]
+    existing_names = {hubspot_property["name"] for hubspot_property in existing_properties}
+    created_names = []
+    for property_definition in CUSTOM_COMPANY_PROPERTIES:
+        if property_definition["name"] in existing_names:
+            continue
+        new_property = {**property_definition, "groupName": "companyinformation"}
+        call_hubspot("POST", "/crm/v3/properties/companies", access_token, new_property)
+        created_names.append(property_definition["name"])
+    return created_names
+
+
+def get_portal_id(access_token):
+    """The HubSpot account number, needed to build links to company records."""
+    return call_hubspot("GET", "/account-info/v3/details", access_token)["portalId"]
+
+
+def company_link(portal_id, company_id):
+    return f"https://app.hubspot.com/contacts/{portal_id}/record/0-2/{company_id}"
+
+
+def find_company_id(access_token, customer_key):
+    """Return the id of the company whose customer_key matches, or None if there is none."""
+    search_body = {
+        "filterGroups": [{"filters": [
+            {"propertyName": "customer_key", "operator": "EQ", "value": customer_key},
+        ]}],
+        "limit": 1,
+    }
+    results = call_hubspot("POST", "/crm/v3/objects/companies/search", access_token, search_body)["results"]
+    return results[0]["id"] if results else None
+
+
+def upsert_company(access_token, company_properties):
+    """Update the company with this customer_key, or create it if it does not exist. Returns its id."""
+    company_id = find_company_id(access_token, company_properties["customer_key"])
+    if company_id:
+        update_company_properties(access_token, company_id, company_properties)
+        return company_id
+    created_company = call_hubspot("POST", "/crm/v3/objects/companies", access_token,
+                                   {"properties": company_properties})
+    return created_company["id"]
+
+
+def update_company_properties(access_token, company_id, properties):
+    """Change some properties on an existing company record."""
+    call_hubspot("PATCH", f"/crm/v3/objects/companies/{company_id}", access_token, {"properties": properties})
+
+
+def date_property_value(date_text):
+    """HubSpot date properties want midnight UTC of the day, as milliseconds since 1970 (in text form)."""
+    day = date.fromisoformat(date_text)
+    midnight_utc = datetime.combine(day, time(0, 0), tzinfo=timezone.utc)
+    return str(int(midnight_utc.timestamp() * 1000))
+
+
+def build_branch_properties(signal, today):
+    """The two properties the HubSpot expansion workflow listens to. Uses today if the registration date is unknown."""
+    registered_on = signal["signal_date"] or today.isoformat()
+    return {
+        BRANCH_DATE_PROPERTY: date_property_value(registered_on),
+        LATEST_SIGNAL_PROPERTY: messages.latest_signal_text({**signal, "signal_date": registered_on}),
+    }
+
+
+def check_branch_properties_are_ready(access_token):
+    """Stop with a clear message if the token or the HubSpot properties cannot support the branch update."""
+    granted_scopes = token_scopes(access_token)
+    missing_scopes = [scope for scope in REQUIRED_SCOPES if scope not in granted_scopes]
+    if missing_scopes:
+        raise SystemExit(f"The HubSpot token is missing the scope: {', '.join(missing_scopes)}. "
+                         "Add it to the private app (Settings > Integrations > Private Apps) and try again.")
+    property_types = {
+        hubspot_property["name"]: hubspot_property["type"]
+        for hubspot_property in call_hubspot("GET", "/crm/v3/properties/companies", access_token)["results"]
+    }
+    for property_name, expected_type in EXPECTED_BRANCH_PROPERTY_TYPES.items():
+        if property_name not in property_types:
+            raise SystemExit(f"The HubSpot company property '{property_name}' does not exist.")
+        if property_types[property_name] != expected_type:
+            raise SystemExit(f"The HubSpot company property '{property_name}' is type "
+                             f"'{property_types[property_name]}' but must be '{expected_type}'.")
+
+
+def token_scopes(access_token):
+    """The permission scopes granted to this private app token."""
+    token_details = call_hubspot("POST", "/oauth/v2/private-apps/get/access-token-info", access_token,
+                                 {"tokenKey": access_token})
+    return token_details.get("scopes", [])
+
+
+def build_company_properties(customer, account_health, latest_signal):
+    """The property values we write for one customer. Signal fields are left alone if there is no signal."""
+    company_properties = {
+        "name": customer["company_name"],
+        "customer_key": customer["customer_key"],
+        "cqc_provider_ids": ";".join(customer["cqc_provider_ids"]),
+        "account_health": account_health,
+    }
+    if latest_signal:
+        company_properties["last_signal"] = f"{latest_signal['label']}: {latest_signal['reason']}"
+        company_properties["last_signal_date"] = latest_signal["signal_date"]
+    return company_properties
+
+
+def create_task(access_token, company_id, subject, body, today):
+    """Create a task linked to the company, due in two working days. Returns the task id."""
+    task = {
+        "properties": {
+            "hs_task_subject": subject,
+            "hs_task_body": body,
+            "hs_task_status": "NOT_STARTED",
+            "hs_task_priority": "HIGH",
+            "hs_task_type": "TODO",
+            "hs_timestamp": due_timestamp_milliseconds(today),
+        },
+        "associations": [{
+            "to": {"id": company_id},
+            "types": [{
+                "associationCategory": "HUBSPOT_DEFINED",
+                "associationTypeId": TASK_TO_COMPANY_ASSOCIATION_TYPE_ID,
+            }],
+        }],
+    }
+    return call_hubspot("POST", "/crm/v3/objects/tasks", access_token, task)["id"]
+
+
+def add_working_days(start_date, working_days):
+    """Count forward, skipping Saturdays and Sundays (bank holidays are not skipped)."""
+    current_date = start_date
+    days_added = 0
+    while days_added < working_days:
+        current_date += timedelta(days=1)
+        if current_date.weekday() < 5:  # Monday=0 ... Friday=4
+            days_added += 1
+    return current_date
+
+
+def due_timestamp_milliseconds(today):
+    """HubSpot wants the due date as milliseconds since 1970; we use 9am UTC on the due day."""
+    due_date = add_working_days(today, WORKING_DAYS_UNTIL_DUE)
+    due_moment = datetime.combine(due_date, time(9, 0), tzinfo=timezone.utc)
+    return str(int(due_moment.timestamp() * 1000))

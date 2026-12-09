@@ -1,0 +1,44 @@
+{
+  "model": "gpt-6-luna",
+  "usage": {
+    "prompt_tokens": 3940,
+    "completion_tokens": 694,
+    "total_tokens": 4634,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "cache_write_tokens": 3937,
+      "audio_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 466,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    }
+  },
+  "analysis": {
+    "reasons": [
+      {
+        "finding": "Incomplete risk assessments and care plans that were not consistently reviewed left uncertainty about whether staff had up-to-date information to manage people\u2019s needs safely.",
+        "quote_from_report": "Risk assessments using the providers own comprehensive systems were not always fully completed.",
+        "area": "care_planning"
+      },
+      {
+        "finding": "Some medicines documentation was missing, including protocols for administering medicines when needed.",
+        "quote_from_report": "Protocols for administering as needed medicines were not always in place.",
+        "area": "medicines"
+      },
+      {
+        "finding": "Quality audits did not cover all aspects of the service, contributing to inconsistent oversight and improvement.",
+        "quote_from_report": "Systems to audit quality and safety within the service at branch and provider level were in place but needed some improvement to make sure they covered all aspects of the service.",
+        "area": "leadership"
+      }
+    ],
+    "relevant_product_features": [
+      "AI care planning",
+      "eMAR",
+      "auditing"
+    ],
+    "talking_point": "The inspection flagged incomplete risk assessments, outdated care plans and gaps in medicines protocols. How are they tracking the updates and checking the records are complete?"
+  }
+}

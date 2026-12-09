@@ -1,0 +1,75 @@
+name: Weekly account alerts
+
+on:
+  schedule:
+    # GitHub schedules run in UTC. 07:00 UK time is 06:00 UTC in summer (BST) and
+    # 07:00 UTC in winter (GMT), so both are scheduled and the first step keeps the right one.
+    - cron: "0 6 * * 1"
+    - cron: "0 7 * * 1"
+  workflow_dispatch: # adds the manual "Run workflow" button
+
+permissions:
+  contents: write # needed to commit the dedupe database back to the repo
+
+# Never let two runs overlap, or both could send the same alerts
+concurrency:
+  group: account-alerts
+  cancel-in-progress: false
+
+jobs:
+  run-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep only the schedule that is 07:00 in the UK
+        id: uk_time
+        run: |
+          # Compare the trigger, not the clock: GitHub often starts scheduled runs late
+          if [ "$(TZ=Europe/London date +%Z)" = "BST" ]; then uk_cron="0 6 * * 1"; else uk_cron="0 7 * * 1"; fi
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "${{ github.event.schedule }}" = "$uk_cron" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "Not 07:00 in the UK for this trigger, skipping."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.uk_time.outputs.should_run == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.uk_time.outputs.should_run == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        if: steps.uk_time.outputs.should_run == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Write the customer list from the repository secret
+        # customers.json is git-ignored because it names real accounts, so it lives in a secret instead
+        if: steps.uk_time.outputs.should_run == 'true'
+        env:
+          CUSTOMERS_JSON: ${{ secrets.CUSTOMERS_JSON }}
+        run: |
+          if [ -z "$CUSTOMERS_JSON" ]; then echo "The CUSTOMERS_JSON secret is empty or missing."; exit 1; fi
+          printf '%s' "$CUSTOMERS_JSON" > customers.json
+
+      - name: Run alerts
+        if: steps.uk_time.outputs.should_run == 'true'
+        env:
+          CQC_API_KEY: ${{ secrets.CQC_API_KEY }}
+          HUBSPOT_ACCESS_TOKEN: ${{ secrets.HUBSPOT_ACCESS_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python run.py
+
+      - name: Save the dedupe database and AI results back to the repo
+        # always(): if the run fails halfway, the signals it already sent must still be remembered
+        if: always() && steps.uk_time.outputs.should_run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f data/signals.db
+          [ -d data/ai ] && git add -f data/ai
+          git diff --cached --quiet || git commit -m "Update sent signals and AI results [weekly run]"
+          git push
