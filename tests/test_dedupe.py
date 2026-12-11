@@ -19,7 +19,7 @@ def account_with(*signal_types, signal_date="2026-12-01"):
                             location_id="1-500", town="York", location_name="Fake Care")
                for signal_type in signal_types]
     health = score_account(signals, TODAY)
-    task = {"subject": "[Account Health] Fake Care", "body": "Body"} if health["needs_attention"] else None
+    task = {"subject": "[Account Health] Fake Care", "body": "Body"} if health["task_is_due"] else None
     return {"account_id": "1-1", "company_name": "Fake Care Secret Name", "health": health, "task": task,
             "company_properties": {}}
 
@@ -50,7 +50,11 @@ class DedupeTests(unittest.TestCase):
         signal_store.record_health_task(self.database_path, account, "task-1", TODAY)
         self.assertEqual(self.reasons(account, NEXT_WEEK), [])
 
-    def test_open_task_blocks_the_same_kind_of_reason(self):
+    def test_open_task_does_not_block_a_different_top_reason(self):
+        signal_store.record_health_task(self.database_path, account_with(config.NEW_BRANCH), "task-1", TODAY)
+        self.assertTrue(self.reasons(account_with(config.USAGE_DROPPED), NEXT_WEEK, open_task_ids=["task-1"]))
+
+    def test_open_task_with_the_same_top_reason_blocks_a_new_one(self):
         signal_store.record_health_task(self.database_path, account_with(config.USAGE_DROPPED), "task-1", TODAY)
         newer = account_with(config.USAGE_DROPPED, signal_date="2026-12-08")
         self.assertEqual(self.reasons(newer, NEXT_WEEK, open_task_ids=["task-1"]), [])

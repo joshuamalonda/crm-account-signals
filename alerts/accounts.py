@@ -75,7 +75,7 @@ def assess_account(customer, facts, today, secrets):
             evidence, placeholders, health["vacancy_only"], secrets["OPENAI_API_KEY"])
 
     account["company_properties"] = hubspot.build_health_properties(account)
-    account["task"] = messages.build_task(account) if health["needs_attention"] else None
+    account["task"] = messages.build_task(account) if health["task_is_due"] else None
     return account
 
 
@@ -91,7 +91,7 @@ def find_weak_area(health, secrets):
             cache_name = drop["report_id"]
         else:
             report_text = drop.get("report_commentary") or ""
-            cache_name = f"assessment-{drop['location_id']}-{drop['signal_date']}"
+            cache_name = f"assessment-{drop['location_id']}-{drop['report_date']}"
         if not report_text:
             return None
         weak_areas = report_analysis.find_weak_areas(cache_name, report_text, secrets["OPENAI_API_KEY"])

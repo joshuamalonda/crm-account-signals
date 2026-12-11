@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS health_tasks (
     signal_date     TEXT NOT NULL,
     week_start      TEXT NOT NULL,
     hubspot_task_id TEXT NOT NULL,
+    is_top_reason   INTEGER NOT NULL,
     PRIMARY KEY (account_id, signal_type, source_id, signal_date)
 )
 """
@@ -79,9 +80,9 @@ def week_start(today):
 def reasons_needing_a_task(account, task_records, sent_records, open_task_ids, today):
     """The reasons that justify a new task now. An empty list means: do not create one.
 
-    No task if the account does not need attention or already had a task this week.
-    A reason does not count if it has had a task before, or if a task about the same
-    kind of reason is still open.
+    No task if the account is not due one, already had one this week, or its top reason
+    is the same as in its last task that is still open. A reason that has had a task
+    before never counts again.
     """
     if not account["task"]:
         return []
@@ -89,27 +90,36 @@ def reasons_needing_a_task(account, task_records, sent_records, open_task_ids, t
     if any(record["week_start"] == week_start(today) for record in own_records):
         return []
 
-    open_signal_types = {record["signal_type"] for record in own_records
-                         if record["hubspot_task_id"] in open_task_ids}
+    shown_reasons = messages.top_reasons(account["health"])
+    if shown_reasons[0]["signal_type"] == top_reason_of_last_open_task(own_records, open_task_ids):
+        return []
+
     already_tasked = {(record["source_id"], record["signal_type"], record["signal_date"]) for record in own_records}
     # Branches the old script made a task about count too
     already_tasked |= {key for key, row in sent_records.items() if row.get("hubspot_task_id")}
-    return [
-        reason for reason in messages.top_reasons(account["health"])
-        if evidence_key(reason) not in already_tasked and reason["signal_type"] not in open_signal_types
-    ]
+    return [reason for reason in shown_reasons if evidence_key(reason) not in already_tasked]
+
+
+def top_reason_of_last_open_task(own_records, open_task_ids):
+    """The signal type that led the account's newest open task, or None if no task is open."""
+    open_top_records = [record for record in own_records
+                        if record["is_top_reason"] and record["hubspot_task_id"] in open_task_ids]
+    if not open_top_records:
+        return None
+    return max(open_top_records, key=lambda record: record["week_start"])["signal_type"]
 
 
 def record_health_task(database_path, account, task_id, today):
     """Remember every reason the account had when this task was made."""
     health = account["health"]
+    top_key = evidence_key(messages.top_reasons(health)[0])
     rows = [
         (account["account_id"], reason["signal_type"], reason["source_id"], reason["signal_date"],
-         week_start(today), task_id)
+         week_start(today), task_id, evidence_key(reason) == top_key)
         for reason in health["risk_reasons"] + health["expansion_reasons"]
     ]
     with open_for_writing(database_path) as connection:
-        connection.executemany("INSERT OR REPLACE INTO health_tasks VALUES (?, ?, ?, ?, ?, ?)", rows)
+        connection.executemany("INSERT OR REPLACE INTO health_tasks VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
 
 
 def needs_branch_update(branch_signal, sent_records):

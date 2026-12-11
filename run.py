@@ -77,7 +77,9 @@ def assess_all_accounts(customers, secrets, include_sample_data, today):
         except (ApiError, requests.RequestException) as error:
             print(f"  SKIPPED, could not fetch its data: {error}")
             skipped_names.append(customer["company_name"])
-    accounts.sort(key=lambda account: (not account["health"]["needs_attention"],
+    # Accounts due a task come first, then by how urgent they are
+    accounts.sort(key=lambda account: (not account["task"],
+                                       not account["health"]["needs_attention"],
                                        -account["health"]["risk_score"],
                                        -account["health"]["expansion_score"]))
     return accounts, skipped_names
@@ -141,11 +143,14 @@ def print_account(account):
         print(f"  risk   +{health['combination_bonus']}  Bonus: manager left alongside another warning sign")
     if health["renewal_doubled_risk"]:
         print(f"  risk doubled: {messages.renewal_text(account)}")
-    if not account["task"]:
+    if not health["needs_attention"]:
         return
     print("\n  Company properties:")
     for name, value in account["company_properties"].items():
         print(f"    {name}: {value}")
+    if not account["task"]:
+        print("\n  NO TASK: nothing new in the last 90 days and no renewal coming up.")
+        return
     print(f"\n  TASK: {account['task']['subject']}")
     for line in plain_text(account["task"]["body"]).splitlines():
         print(f"    {line}")

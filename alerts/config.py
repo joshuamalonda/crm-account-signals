@@ -50,8 +50,14 @@ SIGNALS_THAT_CANNOT_UNLOCK_OTHERS = {DIRECTOR_CHANGE, NO_RECENT_CONTACT}
 FULL_WEIGHT_UNDER_DAYS = 90   # newer than this: full weight
 IGNORE_OVER_DAYS = 365        # older than this: ignored. In between: half weight
 # These describe how things are today, so their age never reduces them.
-# A rating counts in full until a newer rating replaces it.
-SIGNALS_WITHOUT_RECENCY = {NO_RECENT_CONTACT, RATING_DROPPED, RATING_IMPROVED}
+# RATING_DROPPED is here because it means the rating is Requires Improvement or Inadequate right now.
+SIGNALS_WITHOUT_RECENCY = {NO_RECENT_CONTACT, RATING_DROPPED}
+
+# ---- When to create a task ----
+# A task needs something new (this recent) or a renewal inside the renewal window
+NEW_SIGNAL_DAYS = 90
+# These are ongoing conditions, never "something new"
+SIGNALS_THAT_ARE_NEVER_NEW = {NO_RECENT_CONTACT}
 
 # ---- Renewal ----
 RENEWAL_WINDOW_DAYS = 90

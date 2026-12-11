@@ -37,6 +37,12 @@ class LocationSignalTests(unittest.TestCase):
                                    "ratings": {"asgRatings": [{"rating": "Inadequate"}]}}]
         self.assertIn("rated Inadequate", signals.rating_dropped(location)["reason"])
 
+    def test_the_drop_is_dated_when_it_got_worse_not_when_it_was_rechecked(self):
+        location = dict(LOCATIONS["rating_drop_old_format"])
+        location["assessment"] = [{"assessmentPlanPublishedDateTime": "2026-12-01 09:00:00",
+                                   "ratings": {"asgRatings": [{"rating": "Requires Improvement"}]}}]
+        self.assertEqual(signals.rating_dropped(location)["signal_date"], "2026-11-01")
+
     def test_a_newer_good_rating_ends_the_drop(self):
         location = dict(LOCATIONS["rating_drop_old_format"])
         location["assessment"] = [{"assessmentPlanPublishedDateTime": "2026-12-01 09:00:00",

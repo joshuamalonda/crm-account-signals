@@ -78,12 +78,14 @@ def rating_dropped(location):
     drop = live_rating_drop(location)
     if not drop:
         return None
-    previous, latest = drop
+    previous, latest, got_worse_on = drop
     reason = (f"{place_name(location)} was rated {latest['rating']} on {nice_date(latest['date'])}, "
               f"down from {previous['rating']}.")
-    return build_location_signal(location, config.RATING_DROPPED, latest["date"], reason,
+    # Dated by when it got worse, so a repeat inspection with the same result does not look new
+    return build_location_signal(location, config.RATING_DROPPED, got_worse_on, reason,
                                  page="/reports", link_label="CQC report",
-                                 report_id=latest["report_id"], report_commentary=latest.get("commentary"))
+                                 report_id=latest["report_id"], report_commentary=latest.get("commentary"),
+                                 report_date=latest["date"])
 
 
 def rating_improved(location):

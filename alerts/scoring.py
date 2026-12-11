@@ -2,7 +2,8 @@
 
 The order is:
   1. Each signal gets its weight, halved if it is 90-365 days old and dropped if older.
-     Ratings are the exception: the current rating counts in full however old it is.
+     The exception is a current Requires Improvement or Inadequate rating: it counts in full
+     however old it is, because it is still true today.
   2. Each signal type counts once per account (its strongest case).
   3. A director change only counts if there is another real risk.
   4. A bonus is added when a manager leaving comes with another warning sign.
@@ -37,6 +38,8 @@ def score_account(signals, today, renewal_date=None):
     is_at_risk = risk_score >= config.AT_RISK_SCORE
     is_expansion = expansion_score >= config.EXPANSION_SCORE
     vacancy_only = only_risk_is_manager_vacancy(risk_reasons)
+    needs_attention = is_at_risk or is_expansion or vacancy_only
+    has_new = has_new_signal(risk_reasons + expansion_reasons, today)
     return {
         "risk_score": risk_score,
         "expansion_score": expansion_score,
@@ -51,8 +54,20 @@ def score_account(signals, today, renewal_date=None):
         "is_at_risk": is_at_risk,
         "is_expansion_opportunity": is_expansion,
         "vacancy_only": vacancy_only,
-        "needs_attention": is_at_risk or is_expansion or vacancy_only,
+        "needs_attention": needs_attention,
+        "has_new_signal": has_new,
+        # An account with only old issues keeps its score but does not get a task
+        "task_is_due": needs_attention and (has_new or renewal_is_close),
     }
+
+
+def has_new_signal(reasons, today):
+    """True if anything happened recently enough to be news."""
+    return any(
+        reason["signal_type"] not in config.SIGNALS_THAT_ARE_NEVER_NEW
+        and days_between(reason["signal_date"], today) < config.NEW_SIGNAL_DAYS
+        for reason in reasons
+    )
 
 
 def recency_multiplier(signal, today):

@@ -32,10 +32,13 @@ class RecencyTests(unittest.TestCase):
     def test_ignored_after_a_year(self):
         self.assertEqual(self.risk_of_closure(366), 0)
 
-    def test_ratings_never_age(self):
-        dropped = score_account([signal(config.RATING_DROPPED, 2000)], TODAY)
-        improved = score_account([signal(config.RATING_IMPROVED, 2000)], TODAY)
-        self.assertEqual((dropped["risk_score"], improved["expansion_score"]), (30, 10))
+    def test_a_current_poor_rating_never_ages(self):
+        self.assertEqual(score_account([signal(config.RATING_DROPPED, 2000)], TODAY)["risk_score"], 30)
+
+    def test_rating_improvements_age_like_other_events(self):
+        scores = [score_account([signal(config.RATING_IMPROVED, days_old)], TODAY)["expansion_score"]
+                  for days_old in [89, 90, 366]]
+        self.assertEqual(scores, [10, 5, 0])
 
     def test_quiet_contact_never_ages_out(self):
         health = score_account([signal(config.NO_RECENT_CONTACT, 500)], TODAY)
@@ -133,6 +136,34 @@ class AttentionTests(unittest.TestCase):
 
     def test_watch_accounts_get_no_task(self):
         self.assertFalse(score_account([signal(config.BRANCH_CLOSED)], TODAY)["needs_attention"])
+
+
+class TaskIsDueTests(unittest.TestCase):
+    OLD_ISSUES = [config.RATING_DROPPED, config.NEW_OWNER]
+
+    def old_account(self, renewal_date=None, extra_signals=()):
+        old_signals = [signal(signal_type, 200) for signal_type in self.OLD_ISSUES]
+        return score_account(old_signals + list(extra_signals), TODAY, renewal_date)
+
+    def test_only_old_issues_means_a_score_but_no_task(self):
+        health = self.old_account()
+        self.assertEqual(health["band"], "At risk")
+        self.assertFalse(health["task_is_due"])
+
+    def test_a_signal_under_90_days_old_makes_a_task_due(self):
+        self.assertTrue(self.old_account(extra_signals=[signal(config.BRANCH_CLOSED, 89)])["task_is_due"])
+        self.assertFalse(self.old_account(extra_signals=[signal(config.BRANCH_CLOSED, 90)])["task_is_due"])
+
+    def test_a_renewal_within_90_days_makes_a_task_due(self):
+        self.assertTrue(self.old_account(days_from_today(90))["task_is_due"])
+        self.assertFalse(self.old_account(days_from_today(91))["task_is_due"])
+
+    def test_quiet_contact_is_not_news(self):
+        health = self.old_account(extra_signals=[signal(config.NO_RECENT_CONTACT, 70)])
+        self.assertFalse(health["task_is_due"])
+
+    def test_something_new_on_a_watch_account_is_still_no_task(self):
+        self.assertFalse(score_account([signal(config.BRANCH_CLOSED)], TODAY)["task_is_due"])
 
 
 if __name__ == "__main__":
