@@ -1,0 +1,4 @@
+customer_key,week_ending,visits_last_4_weeks,visits_previous_4_weeks,care_recipients,plan_limit
+dropping,2026-12-06,700,1000,50,100
+steady,2026-12-06,710,1000,89,100
+nearly-full,2026-12-06,1000,1000,90,100

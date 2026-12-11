@@ -3,3 +3,5 @@ data/
 __pycache__/
 .venv/
 customers.json
+sample_usage.local.csv
+.DS_Store

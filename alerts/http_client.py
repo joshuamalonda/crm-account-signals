@@ -17,6 +17,10 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 class ApiError(Exception):
     """Raised when an API call still fails after all retries."""
 
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 def send_request(method, url, headers=None, json_body=None, params=None, pause_seconds=0.0):
     """Send one HTTP request and return the response.
@@ -39,7 +43,8 @@ def send_request(method, url, headers=None, json_body=None, params=None, pause_s
             time.sleep(wait_seconds)
             continue
         # Only the status code and the API's own message are shown, never our headers or keys
-        raise ApiError(f"{method} {short_url(url)} failed with {response.status_code}: {response.text[:300]}")
+        raise ApiError(f"{method} {short_url(url)} failed with {response.status_code}: {response.text[:300]}",
+                       response.status_code)
     raise ApiError(f"{method} {short_url(url)} failed after {MAX_ATTEMPTS} attempts")
 
 

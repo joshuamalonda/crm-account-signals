@@ -1,0 +1,20 @@
+{
+  "profile": {
+    "date_of_creation": "2010-01-01",
+    "has_insolvency_history": true,
+    "accounts": {"overdue": true, "next_accounts": {"due_on": "2026-09-30"}}
+  },
+  "owners": [
+    {"name": "Fakename Founder", "notified_on": "2010-01-05"},
+    {"name": "Fakename Buyer", "notified_on": "2026-10-01", "date_of_birth": {"year": 1970}},
+    {"name": "Fakename Gone", "notified_on": "2025-01-01", "ceased_on": "2026-01-01"}
+  ],
+  "officers": [
+    {"name": "Fakename Director", "officer_role": "director", "appointed_on": "2026-10-02"},
+    {"name": "Fakename Leaver", "officer_role": "director", "appointed_on": "2010-01-01", "resigned_on": "2026-10-03"},
+    {"name": "Fakename Secretary", "officer_role": "secretary", "appointed_on": "2026-10-04"}
+  ],
+  "insolvency": {
+    "cases": [{"type": "administration-order", "dates": [{"type": "administration-started-on", "date": "2026-11-15"}]}]
+  }
+}

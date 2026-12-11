@@ -1,122 +1,247 @@
-"""Step 2: turn location data into signals worth acting on."""
+"""Turn raw facts about an account into signals. One short function per signal.
 
-from datetime import date, timedelta
+A signal is a dictionary (see build_signal). These functions only say what happened
+and when; how much it matters is decided in scoring.py.
+"""
 
-# Higher number = better rating, so "current < previous" means the rating dropped
-RATING_RANK = {
-    "Outstanding": 4,
-    "Good": 3,
-    "Requires improvement": 2,
-    "Inadequate": 1,
-}
-DEFAULT_LOOKBACK_DAYS = 365
+from datetime import date
 
-RATING_DROPPED = "rating_dropped"
-NEW_LOCATION = "new_location"
-SIGNAL_LABELS = {
-    RATING_DROPPED: "Account needs attention",
-    NEW_LOCATION: "Expanding",
-}
-# Which CQC page each signal links to: (field in the location summary, link label)
-SIGNAL_LINKS = {
-    RATING_DROPPED: ("reports_link", "CQC report"),
-    NEW_LOCATION: ("location_page_link", "CQC registration"),
-}
+from alerts import config
+from alerts.dates import days_between, nice_date
+from alerts.ratings import RATING_RANK, latest_rating_change, rank_of
+
+CQC_WEBSITE_URL = "https://www.cqc.org.uk"
+COMPANIES_HOUSE_WEBSITE_URL = "https://find-and-update.company-information.service.gov.uk"
 
 
-def detect_signals(customer, location_summary, today, lookback_days=DEFAULT_LOOKBACK_DAYS):
-    """Return every signal found for one location (zero, one or two)."""
-    signals = []
-    if rating_has_dropped(location_summary, today, lookback_days):
-        signals.append(build_rating_dropped_signal(customer, location_summary))
-    if is_newly_registered(location_summary, today, lookback_days):
-        signals.append(build_new_location_signal(customer, location_summary))
-    return signals
+def build_signal(signal_type, signal_date, reason, source_id, link=None, link_label=None, **extra_details):
+    """Shared shape for every signal, so later steps can treat them all the same way.
 
-
-def rating_has_dropped(location_summary, today, lookback_days):
-    """True when the current overall rating is worse than the previous one and the inspection is recent."""
-    current_rank = RATING_RANK.get(location_summary["current_rating"])
-    previous_rank = RATING_RANK.get(location_summary["previous_rating"])
-    if current_rank is None or previous_rank is None:
-        return False
-    return current_rank < previous_rank and is_within_lookback(inspection_date_of(location_summary), today, lookback_days)
-
-
-def is_newly_registered(location_summary, today, lookback_days):
-    """True when the location was registered with CQC in the lookback window."""
-    return is_within_lookback(location_summary["registration_date"], today, lookback_days)
-
-
-def inspection_date_of(location_summary):
-    """The last inspection date, falling back to the rating date if CQC has no separate inspection date."""
-    return location_summary["last_inspection_date"] or location_summary["current_rating_date"]
-
-
-def is_within_lookback(date_text, today, lookback_days):
-    """True when an ISO date like "2026-05-01" falls within the last lookback_days days."""
-    if not date_text:
-        return False
-    return date.fromisoformat(date_text) >= today - timedelta(days=lookback_days)
-
-
-def build_rating_dropped_signal(customer, location_summary):
-    rating_date = location_summary["current_rating_date"]
-    reason = (
-        f"{location_summary['location_name']} ({location_summary['town']}) was rated "
-        f"{location_summary['current_rating']} on {rating_date}, down from {location_summary['previous_rating']}."
-    )
-    return build_signal(
-        customer, location_summary, RATING_DROPPED,
-        before=location_summary["previous_rating"],
-        after=location_summary["current_rating"],
-        signal_date=rating_date,
-        reason=reason,
-    )
-
-
-def build_new_location_signal(customer, location_summary):
-    registration_date = location_summary["registration_date"]
-    reason = (
-        f"{customer['company_name']} registered a new location, {location_summary['location_name']} "
-        f"({location_summary['town']}), on {registration_date}."
-    )
-    return build_signal(
-        customer, location_summary, NEW_LOCATION,
-        before="Not registered",
-        after="Registered",
-        signal_date=registration_date,
-        reason=reason,
-    )
-
-
-def build_signal(customer, location_summary, signal_type, before, after, signal_date, reason):
-    """Shared shape for every signal, so later steps can treat them all the same way."""
-    link_field, link_label = SIGNAL_LINKS[signal_type]
+    source_id is the CQC location ID, company number or customer key the signal is about.
+    """
     return {
-        "customer_key": customer["customer_key"],
-        "customer_name": customer["company_name"],
-        "location_id": location_summary["location_id"],
-        "location_name": location_summary["location_name"],
-        "town": location_summary["town"],
         "signal_type": signal_type,
-        "label": SIGNAL_LABELS[signal_type],
-        "before": before,
-        "after": after,
         "signal_date": signal_date,
-        "inspection_date": inspection_date_of(location_summary),
-        "rating_report_id": location_summary["rating_report_id"],
-        "link": location_summary[link_field],
-        "link_label": link_label,
         "reason": reason,
+        "source_id": source_id,
+        "link": link,
+        "link_label": link_label,
+        "is_sample": False,
+        **extra_details,
     }
 
 
-def account_health_for(customer_signals):
-    """Pick one health value for a customer: any rating drop outweighs any expansion."""
-    signal_types = {signal["signal_type"] for signal in customer_signals}
-    if RATING_DROPPED in signal_types:
-        return "Needs attention"
-    if NEW_LOCATION in signal_types:
-        return "Expanding"
-    return "Healthy"
+# ---------------------------------------------------------------- CQC locations
+
+def find_location_signals(locations):
+    """Every signal from all of one customer's CQC locations, open and closed."""
+    own_location_ids = {location["locationId"] for location in locations}
+    signals = []
+    for location in locations:
+        if location.get("registrationStatus") == "Registered":
+            found = [
+                rating_dropped(location),
+                rating_improved(location),
+                manager_left(location),
+                branch_dormant(location),
+                new_branch(location),
+                acquisition(location, own_location_ids),
+            ]
+        else:
+            # A closed branch only tells us that it closed
+            found = [branch_closed(location)]
+        signals += [signal for signal in found if signal]
+    return signals
+
+
+def build_location_signal(location, signal_type, signal_date, reason, page="", link_label="CQC page", **extra_details):
+    """A signal about one CQC location, with a link to its page on the CQC website."""
+    location_id = location["locationId"]
+    return build_signal(
+        signal_type, signal_date, reason, location_id,
+        link=f"{CQC_WEBSITE_URL}/location/{location_id}{page}",
+        link_label=link_label,
+        location_id=location_id,
+        location_name=location.get("name"),
+        town=location.get("postalAddressTownCity"),
+        **extra_details,
+    )
+
+
+def place_name(location):
+    return f"{location.get('name')} ({location.get('postalAddressTownCity')})"
+
+
+def rating_dropped(location):
+    """The latest rating is worse than the one before, and is Requires Improvement or Inadequate."""
+    change = latest_rating_change(location)
+    if not change:
+        return None
+    previous, latest = change
+    if rank_of(latest) >= rank_of(previous) or rank_of(latest) > RATING_RANK["requires improvement"]:
+        return None
+    reason = (f"{place_name(location)} was rated {latest['rating']} on {nice_date(latest['date'])}, "
+              f"down from {previous['rating']}.")
+    return build_location_signal(location, config.RATING_DROPPED, latest["date"], reason,
+                                 page="/reports", link_label="CQC report", report_id=latest["report_id"])
+
+
+def rating_improved(location):
+    """The latest rating is better than the one before, and is Good or Outstanding."""
+    change = latest_rating_change(location)
+    if not change:
+        return None
+    previous, latest = change
+    if rank_of(latest) <= rank_of(previous) or rank_of(latest) < RATING_RANK["good"]:
+        return None
+    reason = (f"{place_name(location)} improved to {latest['rating']} on {nice_date(latest['date'])}, "
+              f"up from {previous['rating']}.")
+    return build_location_signal(location, config.RATING_IMPROVED, latest["date"], reason,
+                                 page="/reports", link_label="CQC report")
+
+
+def manager_left(location):
+    """There is no registered manager, and the gap started well after the branch opened."""
+    absent_since = location.get("registeredManagerAbsentDate")
+    registered_on = location.get("registrationDate")
+    if not absent_since or not registered_on:
+        return None
+    days_open_before_gap = days_between(registered_on, date.fromisoformat(absent_since))
+    if days_open_before_gap <= config.MANAGER_GRACE_DAYS:
+        return None
+    reason = f"{place_name(location)} has had no registered manager since {nice_date(absent_since)}."
+    return build_location_signal(location, config.MANAGER_LEFT, absent_since, reason)
+
+
+def branch_dormant(location):
+    """CQC says the branch stopped providing care and has not restarted."""
+    started_on = location.get("dormancyStartDate")
+    ended_on = location.get("dormancyEndDate")
+    # An end date older than the start date belongs to an earlier dormant spell
+    if not started_on or (ended_on and ended_on >= started_on):
+        return None
+    reason = f"{place_name(location)} has been dormant (not providing care) since {nice_date(started_on)}."
+    return build_location_signal(location, config.BRANCH_DORMANT, started_on, reason)
+
+
+def branch_closed(location):
+    """The branch was deregistered and did not simply move or change hands."""
+    closed_on = location.get("deregistrationDate")
+    if location.get("registrationStatus") != "Deregistered" or not closed_on:
+        return None
+    if relationships_of_type(location, "HSCA Successor"):
+        return None
+    reason = f"{place_name(location)} closed (deregistered from CQC) on {nice_date(closed_on)}."
+    return build_location_signal(location, config.BRANCH_CLOSED, closed_on, reason)
+
+
+def new_branch(location):
+    """A brand new registration: not a move, a takeover or a change of legal entity."""
+    registered_on = location.get("registrationDate")
+    if not registered_on or relationships_of_type(location, "HSCA Predecessor"):
+        return None
+    reason = f"New branch {place_name(location)} was registered on {nice_date(registered_on)}."
+    return build_location_signal(location, config.NEW_BRANCH, registered_on, reason, link_label="CQC registration")
+
+
+def acquisition(location, own_location_ids):
+    """A branch this customer took over from a different provider."""
+    registered_on = location.get("registrationDate")
+    taken_over_from = [
+        relationship for relationship in relationships_of_type(location, "HSCA Predecessor")
+        # Moving a branch between two of the customer's own companies is not an acquisition
+        if relationship.get("reason") == "New Provider"
+        and relationship.get("relatedLocationId") not in own_location_ids
+    ]
+    if not registered_on or not taken_over_from:
+        return None
+    reason = f"Took over {place_name(location)} from another provider on {nice_date(registered_on)}."
+    return build_location_signal(location, config.ACQUISITION, registered_on, reason, link_label="CQC registration")
+
+
+def relationships_of_type(location, relationship_type):
+    return [entry for entry in location.get("relationships") or [] if entry.get("type") == relationship_type]
+
+
+# ---------------------------------------------------------------- Companies House
+
+def find_company_signals(company_facts):
+    """Signals from the facts about one company (see companies_house.fetch_company_facts)."""
+    signals = []
+    for changed_on in company_facts["new_owner_dates"]:
+        signals.append(build_company_signal(
+            company_facts, config.NEW_OWNER, changed_on,
+            f"A new owner (person with significant control) was recorded on {nice_date(changed_on)}.",
+            "/persons-with-significant-control"))
+    for changed_on in company_facts["director_change_dates"]:
+        signals.append(build_company_signal(
+            company_facts, config.DIRECTOR_CHANGE, changed_on,
+            f"A director joined or left on {nice_date(changed_on)}.", "/officers"))
+    if company_facts["accounts_overdue_since"]:
+        overdue_since = company_facts["accounts_overdue_since"]
+        signals.append(build_company_signal(
+            company_facts, config.ACCOUNTS_OR_INSOLVENCY, overdue_since,
+            f"Company accounts are overdue (due {nice_date(overdue_since)}).", ""))
+    for started_on in company_facts["insolvency_dates"]:
+        signals.append(build_company_signal(
+            company_facts, config.ACCOUNTS_OR_INSOLVENCY, started_on,
+            f"An insolvency event is recorded on {nice_date(started_on)}.", "/insolvency"))
+    return signals
+
+
+def build_company_signal(company_facts, signal_type, signal_date, reason, page):
+    company_number = company_facts["company_number"]
+    return build_signal(
+        signal_type, signal_date, reason, company_number,
+        link=f"{COMPANIES_HOUSE_WEBSITE_URL}/company/{company_number}{page}",
+        link_label="Companies House",
+    )
+
+
+# ---------------------------------------------------------------- Product usage and contact
+
+def find_usage_signals(customer_key, usage):
+    """Signals from one row of usage data (see usage.get_usage_by_customer)."""
+    signals = [usage_dropped(customer_key, usage), near_plan_limit(customer_key, usage)]
+    return [signal for signal in signals if signal]
+
+
+def usage_dropped(customer_key, usage):
+    before = usage["visits_previous_4_weeks"]
+    now = usage["visits_last_4_weeks"]
+    if before <= 0:
+        return None
+    drop_percent = round((before - now) / before * 100)
+    if drop_percent < config.USAGE_DROP_PERCENT:
+        return None
+    reason = f"Visits logged fell {drop_percent}% in 4 weeks, from {before} to {now}."
+    return build_usage_signal(customer_key, usage, config.USAGE_DROPPED, reason)
+
+
+def near_plan_limit(customer_key, usage):
+    limit = usage["plan_limit"]
+    if limit <= 0:
+        return None
+    used_percent = round(usage["care_recipients"] / limit * 100)
+    if used_percent < config.NEAR_PLAN_LIMIT_PERCENT:
+        return None
+    reason = f"Using {used_percent}% of the plan limit ({usage['care_recipients']} of {limit} care recipients)."
+    return build_usage_signal(customer_key, usage, config.NEAR_PLAN_LIMIT, reason)
+
+
+def build_usage_signal(customer_key, usage, signal_type, reason):
+    """Usage signals say "(sample data)" in their reason whenever the data is made up."""
+    if usage["is_sample"]:
+        reason = f"{reason} (sample data)"
+    return build_signal(signal_type, usage["week_ending"], reason, customer_key, is_sample=usage["is_sample"])
+
+
+def no_recent_contact(customer_key, last_contacted_on, today):
+    """Nobody has contacted this account for a long time. A blank date means unknown, so no signal."""
+    if not last_contacted_on:
+        return None
+    days_quiet = days_between(last_contacted_on, today)
+    if days_quiet < config.NO_CONTACT_DAYS:
+        return None
+    reason = f"No contact for {days_quiet} days (last on {nice_date(last_contacted_on)})."
+    return build_signal(config.NO_RECENT_CONTACT, last_contacted_on, reason, customer_key)

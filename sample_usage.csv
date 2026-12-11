@@ -1,0 +1,3 @@
+customer_key,week_ending,visits_last_4_weeks,visits_previous_4_weeks,care_recipients,plan_limit
+example-care-group,2026-12-06,610,1000,120,200
+sample-homecare,2026-12-06,980,960,96,100

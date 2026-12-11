@@ -1,0 +1,72 @@
+{
+  "rating_drop_old_format": {
+    "locationId": "1-100", "name": "Fake Care North", "postalAddressTownCity": "Leeds",
+    "registrationStatus": "Registered", "registrationDate": "2015-01-01",
+    "currentRatings": {"overall": {"rating": "Requires improvement", "reportDate": "2026-11-01", "reportLinkId": "report-1"}},
+    "historicRatings": [{"reportDate": "2022-03-01", "overall": {"rating": "Good"}}]
+  },
+  "rating_drop_new_format": {
+    "locationId": "1-101", "name": "Fake Care South", "postalAddressTownCity": "Brighton",
+    "registrationStatus": "Registered", "registrationDate": "2015-01-01",
+    "historicRatings": [{"reportDate": "2019-01-15", "overall": {"rating": "Good"}}],
+    "assessment": [{
+      "assessmentPlanPublishedDateTime": "2026-10-20 09:00:00",
+      "ratings": {"asgRatings": [{"rating": "Requires Improvement", "assessmentDate": "2026-08-01"}]}
+    }]
+  },
+  "rating_improved": {
+    "locationId": "1-102", "name": "Fake Care East", "postalAddressTownCity": "Hull",
+    "registrationStatus": "Registered", "registrationDate": "2015-01-01",
+    "currentRatings": {"overall": {"rating": "GOOD", "reportDate": "2026-09-01"}},
+    "historicRatings": [{"reportDate": "2023-01-01", "overall": {"rating": "requires improvement"}}]
+  },
+  "outstanding_to_good": {
+    "locationId": "1-103", "name": "Fake Care West", "postalAddressTownCity": "Bath",
+    "registrationStatus": "Registered", "registrationDate": "2015-01-01",
+    "currentRatings": {"overall": {"rating": "Good", "reportDate": "2026-09-01"}},
+    "historicRatings": [{"reportDate": "2023-01-01", "overall": {"rating": "Outstanding"}}]
+  },
+  "manager_left": {
+    "locationId": "1-104", "name": "Fake Care Manager", "postalAddressTownCity": "York",
+    "registrationStatus": "Registered", "registrationDate": "2020-01-01",
+    "registeredManagerAbsentDate": "2026-10-01"
+  },
+  "new_branch_still_hiring": {
+    "locationId": "1-105", "name": "Fake Care Hiring", "postalAddressTownCity": "Derby",
+    "registrationStatus": "Registered", "registrationDate": "2026-07-01",
+    "registeredManagerAbsentDate": "2026-09-29"
+  },
+  "dormant": {
+    "locationId": "1-106", "name": "Fake Care Dormant", "postalAddressTownCity": "Stoke",
+    "registrationStatus": "Registered", "registrationDate": "2015-01-01",
+    "dormancyStartDate": "2026-08-01"
+  },
+  "dormancy_ended": {
+    "locationId": "1-107", "name": "Fake Care Awake", "postalAddressTownCity": "Stoke",
+    "registrationStatus": "Registered", "registrationDate": "2015-01-01",
+    "dormancyStartDate": "2026-01-01", "dormancyEndDate": "2026-06-01"
+  },
+  "closed": {
+    "locationId": "1-108", "name": "Fake Care Closed", "postalAddressTownCity": "Luton",
+    "registrationStatus": "Deregistered", "registrationDate": "2015-01-01", "deregistrationDate": "2026-10-05"
+  },
+  "moved": {
+    "locationId": "1-109", "name": "Fake Care Old Office", "postalAddressTownCity": "Luton",
+    "registrationStatus": "Deregistered", "registrationDate": "2015-01-01", "deregistrationDate": "2026-10-05",
+    "relationships": [{"type": "HSCA Successor", "reason": "Location Move", "relatedLocationId": "1-110"}]
+  },
+  "moved_in": {
+    "locationId": "1-110", "name": "Fake Care New Office", "postalAddressTownCity": "Luton",
+    "registrationStatus": "Registered", "registrationDate": "2026-10-05",
+    "relationships": [{"type": "HSCA Predecessor", "reason": "Location Move", "relatedLocationId": "1-109"}]
+  },
+  "new_branch": {
+    "locationId": "1-111", "name": "Fake Care Newtown", "postalAddressTownCity": "Newtown",
+    "registrationStatus": "Registered", "registrationDate": "2026-11-01"
+  },
+  "taken_over": {
+    "locationId": "1-112", "name": "Fake Care Bought", "postalAddressTownCity": "Crewe",
+    "registrationStatus": "Registered", "registrationDate": "2026-11-01",
+    "relationships": [{"type": "HSCA Predecessor", "reason": "New Provider", "relatedLocationId": "1-999"}]
+  }
+}
