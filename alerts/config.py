@@ -86,4 +86,4 @@ OPENAI_OUTPUT_PRICE_PER_MILLION = 0.50
 # ---- Demo reset ----
 # The HubSpot workflow stamps its name on every deal it creates, so the reset only removes those
 EXPANSION_PIPELINE_NAME = "Expansion"
-EXPANSION_WORKFLOW_NAME = "Expansion signal: new branch to deal + task"
+EXPANSION_WORKFLOW_NAME = "Expansion signal: new branch to deal"

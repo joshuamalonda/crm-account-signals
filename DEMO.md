@@ -8,7 +8,9 @@ All commands run from the project folder.
 2. Add the columns **Health band**, **Health score**, **Health brief** and **Suggested next step**.
 3. Save the view as **Accounts needing attention** and keep the tab open.
 
-Re-enrolment must stay on in the "Expansion signal: new branch to deal + task" workflow.
+Re-enrolment must stay on in the "Expansion signal: new branch to deal" workflow.
+If you rename that workflow, update `EXPANSION_WORKFLOW_NAME` in `alerts/config.py`, or the
+reset will not find its deals.
 
 ## The routine
 
