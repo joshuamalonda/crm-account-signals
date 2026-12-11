@@ -1,6 +1,6 @@
 """One shared way to call web APIs, with polite pacing and retries.
 
-CQC, HubSpot and Slack all go through send_request, so rate-limit handling
+CQC, Companies House, HubSpot and OpenAI all go through send_request, so rate-limit handling
 lives in one place.
 """
 
@@ -57,7 +57,5 @@ def seconds_to_wait(response, attempt_number):
 
 
 def short_url(url):
-    """Drop the query string so messages stay readable (and never show a secret webhook path)."""
-    if "hooks.slack.com" in url:
-        return "Slack webhook"
+    """Drop the query string so messages stay readable."""
     return url.split("?")[0]

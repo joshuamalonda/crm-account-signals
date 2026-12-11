@@ -1,16 +1,31 @@
-"""Step 3: remember which signals already have a HubSpot task, a Slack alert and a company update.
+"""Remember what has already been written to HubSpot, so nothing is created twice.
 
-Each signal is keyed on location id + signal type + date. The task, the
-alert and the company branch update are tracked separately, so if one of them
-fails, the next run retries only that one and never repeats the others.
+The database is committed to a public repo, so it holds IDs and dates only:
+no customer names, no personal names.
+
+Two tables:
+  health_tasks   which reasons each account has already had a task about
+  sent_signals   new branches already written to HubSpot (also holds the old script's tasks)
 """
 
 import sqlite3
-from datetime import datetime, timezone
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta, timezone
 
-from alerts.signals import NEW_LOCATION
+from alerts import messages
 
-CREATE_TABLE_SQL = """
+CREATE_HEALTH_TASKS_SQL = """
+CREATE TABLE IF NOT EXISTS health_tasks (
+    account_id      TEXT NOT NULL,
+    signal_type     TEXT NOT NULL,
+    source_id       TEXT NOT NULL,
+    signal_date     TEXT NOT NULL,
+    week_start      TEXT NOT NULL,
+    hubspot_task_id TEXT NOT NULL,
+    PRIMARY KEY (account_id, signal_type, source_id, signal_date)
+)
+"""
+CREATE_SENT_SIGNALS_SQL = """
 CREATE TABLE IF NOT EXISTS sent_signals (
     location_id TEXT NOT NULL,
     signal_type TEXT NOT NULL,
@@ -22,84 +37,107 @@ CREATE TABLE IF NOT EXISTS sent_signals (
     PRIMARY KEY (location_id, signal_type, signal_date)
 )
 """
-# The database is committed to a public repo, so real customer keys are never written to it.
-# Nothing reads this column: signals are matched on location id + type + date.
+# Customer keys name real accounts, so they are never written to the database
 NOT_STORED_CUSTOMER_KEY = "redacted"
-# Columns added after the first version of the table; older databases get them on the next write
-COLUMNS_ADDED_LATER = ["company_branch_updated_at"]
 
 
-def load_sent_records(database_path):
-    """Return {(location_id, signal_type, signal_date): row} without creating or changing the file.
-
-    Safe to call in dry-run mode: if the database does not exist yet, nothing has been sent.
-    """
+def load_rows(database_path, table_name):
+    """Every row of a table, opened read-only so a dry run can never change the file."""
     if not database_path.exists():
-        return {}
-    # mode=ro opens the file read-only, so a dry run can never write to it
+        return []
     connection = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
     try:
-        rows = connection.execute("SELECT * FROM sent_signals").fetchall()
+        # table_name only ever comes from the two functions below, never from user input
+        rows = connection.execute(f"SELECT * FROM {table_name}").fetchall()
     except sqlite3.OperationalError:
-        rows = []  # the file exists but the table was never created
+        rows = []  # the table has not been created yet
     connection.close()
-    return {(row["location_id"], row["signal_type"], row["signal_date"]): dict(row) for row in rows}
+    return [dict(row) for row in rows]
 
 
-def signal_key(signal):
-    return (signal["location_id"], signal["signal_type"], signal["signal_date"])
+def load_task_records(database_path):
+    return load_rows(database_path, "health_tasks")
 
 
-def needs_task(signal, sent_records):
-    return not (sent_records.get(signal_key(signal)) or {}).get("hubspot_task_id")
+def load_sent_records(database_path):
+    """Return {(location_id, signal_type, signal_date): row}."""
+    rows = load_rows(database_path, "sent_signals")
+    return {(row["location_id"], row["signal_type"], row["signal_date"]): row for row in rows}
 
 
-def needs_alert(signal, sent_records):
-    return not (sent_records.get(signal_key(signal)) or {}).get("slack_alert_sent_at")
+def evidence_key(reason):
+    """What makes a piece of evidence unique: the same event is never a reason for two tasks."""
+    return (reason["source_id"], reason["signal_type"], reason["signal_date"])
 
 
-def needs_company_update(signal, sent_records):
-    """Only a new location changes the HubSpot company's branch fields, and only once per location."""
-    if signal["signal_type"] != NEW_LOCATION:
-        return False
-    return not (sent_records.get(signal_key(signal)) or {}).get("company_branch_updated_at")
+def week_start(today):
+    """The Monday of this week."""
+    return (today - timedelta(days=today.weekday())).isoformat()
 
 
-def record_company_updated(database_path, signal):
-    save_record(database_path, signal, "company_branch_updated_at", datetime.now(timezone.utc).isoformat())
+def reasons_needing_a_task(account, task_records, sent_records, open_task_ids, today):
+    """The reasons that justify a new task now. An empty list means: do not create one.
+
+    No task if the account does not need attention or already had a task this week.
+    A reason does not count if it has had a task before, or if a task about the same
+    kind of reason is still open.
+    """
+    if not account["task"]:
+        return []
+    own_records = [record for record in task_records if record["account_id"] == account["account_id"]]
+    if any(record["week_start"] == week_start(today) for record in own_records):
+        return []
+
+    open_signal_types = {record["signal_type"] for record in own_records
+                         if record["hubspot_task_id"] in open_task_ids}
+    already_tasked = {(record["source_id"], record["signal_type"], record["signal_date"]) for record in own_records}
+    # Branches the old script made a task about count too
+    already_tasked |= {key for key, row in sent_records.items() if row.get("hubspot_task_id")}
+    return [
+        reason for reason in messages.top_reasons(account["health"])
+        if evidence_key(reason) not in already_tasked and reason["signal_type"] not in open_signal_types
+    ]
 
 
-def record_task_created(database_path, signal, hubspot_task_id):
-    save_record(database_path, signal, "hubspot_task_id", hubspot_task_id)
+def record_health_task(database_path, account, task_id, today):
+    """Remember every reason the account had when this task was made."""
+    health = account["health"]
+    rows = [
+        (account["account_id"], reason["signal_type"], reason["source_id"], reason["signal_date"],
+         week_start(today), task_id)
+        for reason in health["risk_reasons"] + health["expansion_reasons"]
+    ]
+    with open_for_writing(database_path) as connection:
+        connection.executemany("INSERT OR REPLACE INTO health_tasks VALUES (?, ?, ?, ?, ?, ?)", rows)
 
 
-def record_alert_sent(database_path, signal):
-    save_record(database_path, signal, "slack_alert_sent_at", datetime.now(timezone.utc).isoformat())
+def needs_branch_update(branch_signal, sent_records):
+    """A new branch is written to HubSpot only once, because it starts an Expansion deal."""
+    return not (sent_records.get(evidence_key(branch_signal)) or {}).get("company_branch_updated_at")
 
 
-def add_missing_columns(connection):
-    """Upgrade a database made by an older version of this script by adding any new columns."""
-    existing_columns = {row[1] for row in connection.execute("PRAGMA table_info(sent_signals)")}
-    for column_name in COLUMNS_ADDED_LATER:
-        if column_name not in existing_columns:
-            connection.execute(f"ALTER TABLE sent_signals ADD COLUMN {column_name} TEXT")
-
-
-def save_record(database_path, signal, column_name, value):
-    """Insert the signal's row if it is new, then fill in one column."""
-    database_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(database_path) as connection:
-        connection.execute(CREATE_TABLE_SQL)
-        add_missing_columns(connection)
+def record_branch_updated(database_path, branch_signal):
+    key = evidence_key(branch_signal)
+    with open_for_writing(database_path) as connection:
         connection.execute(
             "INSERT OR IGNORE INTO sent_signals (location_id, signal_type, signal_date, customer_key) "
             "VALUES (?, ?, ?, ?)",
-            (*signal_key(signal), NOT_STORED_CUSTOMER_KEY),
+            (*key, NOT_STORED_CUSTOMER_KEY),
         )
-        # column_name only ever comes from the record_... functions above, never from user input
         connection.execute(
-            f"UPDATE sent_signals SET {column_name} = ? "
+            "UPDATE sent_signals SET company_branch_updated_at = ? "
             "WHERE location_id = ? AND signal_type = ? AND signal_date = ?",
-            (value, *signal_key(signal)),
+            (datetime.now(timezone.utc).isoformat(), *key),
         )
+
+
+@contextmanager
+def open_for_writing(database_path):
+    """Open the database, creating the tables if needed. Saves the changes and closes it afterwards."""
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    # closing() shuts the file; "with connection" saves the changes only if nothing went wrong
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute(CREATE_HEALTH_TASKS_SQL)
+        connection.execute(CREATE_SENT_SIGNALS_SQL)
+        yield connection

@@ -1,4 +1,4 @@
-"""Step 4: keep each customer's HubSpot company up to date and create follow-up tasks.
+"""Keep each customer's HubSpot company up to date and create follow-up tasks.
 
 Uses the HubSpot CRM v3 API with a private app access token.
 """
@@ -194,7 +194,27 @@ def build_health_properties(account):
     }
 
 
-def create_task(access_token, company_id, subject, body, today):
+def get_company_owner_id(access_token, company_id):
+    """The HubSpot user who owns the company, or None."""
+    company = call_hubspot("GET", f"/crm/v3/objects/companies/{company_id}?properties=hubspot_owner_id", access_token)
+    return company["properties"].get("hubspot_owner_id") or None
+
+
+def find_open_task_ids(access_token, task_ids):
+    """Which of these tasks still exist and are not completed."""
+    if not task_ids:
+        return set()
+    request_body = {"properties": ["hs_task_status"], "inputs": [{"id": task_id} for task_id in sorted(task_ids)]}
+    # HubSpot reads at most 100 records per call
+    open_ids = set()
+    for start in range(0, len(request_body["inputs"]), 100):
+        batch = {**request_body, "inputs": request_body["inputs"][start:start + 100]}
+        results = call_hubspot("POST", "/crm/v3/objects/tasks/batch/read", access_token, batch)["results"]
+        open_ids |= {task["id"] for task in results if task["properties"].get("hs_task_status") != "COMPLETED"}
+    return open_ids
+
+
+def create_task(access_token, company_id, subject, body, today, owner_id=None):
     """Create a task linked to the company, due in two working days. Returns the task id."""
     task = {
         "properties": {
@@ -213,6 +233,8 @@ def create_task(access_token, company_id, subject, body, today):
             }],
         }],
     }
+    if owner_id:
+        task["properties"]["hubspot_owner_id"] = owner_id
     return call_hubspot("POST", "/crm/v3/objects/tasks", access_token, task)["id"]
 
 

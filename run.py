@@ -1,7 +1,9 @@
-"""Score every customer account for churn risk and expansion.
+"""Score every customer account for churn risk and expansion, and put the result in HubSpot.
 
-    python run.py --dry-run                          print everything that WOULD be written; writes nothing to HubSpot
-    python run.py --dry-run --include-sample-data    also use the made-up usage and renewal data
+    python run.py --dry-run                          print everything that WOULD be written; writes nothing
+    python run.py --limit 1                          write only the most urgent account (safe first test)
+    python run.py                                    full run: every account
+    add --include-sample-data                        also use the made-up usage and renewal data
 """
 
 import argparse
@@ -11,28 +13,27 @@ from datetime import date
 
 import requests
 
-from alerts import messages, openai_client
+from alerts import hubspot, messages, openai_client, publish, signal_store
 from alerts.accounts import assess_account, gather_account_facts
 from alerts.http_client import ApiError
 from alerts.scoring import AT_RISK, WATCH
-from alerts.settings import load_customers, load_secrets, read_optional_secret
+from alerts.settings import SIGNALS_DATABASE_PATH, load_customers, load_secrets, read_optional_secret
 from alerts.usage import get_usage_by_customer
 
 
 def main():
     arguments = read_arguments()
-    if not arguments.dry_run:
-        raise SystemExit("Writing to HubSpot is not built yet. Run with --dry-run.")
-    secrets = load_secrets()
-    secrets["COMPANIES_HOUSE_API_KEY"] = read_optional_secret("COMPANIES_HOUSE_API_KEY")
-    if not secrets["COMPANIES_HOUSE_API_KEY"]:
-        print("NOTE: no COMPANIES_HOUSE_API_KEY in .env, so ownership, director and accounts signals are SKIPPED.\n")
+    today = date.today()
+    secrets = load_all_secrets(arguments.dry_run)
+    accounts, skipped_names = assess_all_accounts(
+        load_customers(), secrets, arguments.include_sample_data, today)
+    access_token = secrets["HUBSPOT_ACCESS_TOKEN"]
 
-    customers = load_customers()
-    accounts, skipped_names = assess_all_accounts(customers, secrets, arguments.include_sample_data)
-    for account in accounts:
-        print_account(account)
-    print_summary(accounts, skipped_names)
+    if arguments.dry_run:
+        tasks_count = show_dry_run(accounts, access_token, today)
+    else:
+        tasks_count = write_to_hubspot(accounts[:arguments.limit], access_token, today)
+    print_summary(accounts, skipped_names, tasks_count, arguments.dry_run)
 
 
 def read_arguments():
@@ -40,10 +41,31 @@ def read_arguments():
     parser.add_argument("--dry-run", action="store_true", help="print what would be written and write nothing")
     parser.add_argument("--include-sample-data", action="store_true",
                         help="use the made-up product usage and renewal dates")
+    parser.add_argument("--limit", type=positive_number, default=None,
+                        help="write only the N most urgent accounts to HubSpot")
     return parser.parse_args()
 
 
-def assess_all_accounts(customers, secrets, include_sample_data):
+def positive_number(text):
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
+
+
+def load_all_secrets(is_dry_run):
+    secrets = load_secrets()
+    secrets["COMPANIES_HOUSE_API_KEY"] = read_optional_secret("COMPANIES_HOUSE_API_KEY")
+    if secrets["COMPANIES_HOUSE_API_KEY"]:
+        return secrets
+    # Writing scores without ownership and accounts data would make some accounts look falsely healthy
+    if not is_dry_run:
+        raise SystemExit("Missing in .env: COMPANIES_HOUSE_API_KEY. It is needed before writing to HubSpot.")
+    print("NOTE: no COMPANIES_HOUSE_API_KEY in .env, so ownership, director and accounts signals are SKIPPED.\n")
+    return secrets
+
+
+def assess_all_accounts(customers, secrets, include_sample_data, today):
     """Score every customer, most urgent first. An account we cannot read is skipped, never called healthy."""
     usage_by_customer = get_usage_by_customer() if include_sample_data else {}
     accounts, skipped_names = [], []
@@ -51,7 +73,7 @@ def assess_all_accounts(customers, secrets, include_sample_data):
         print(f"Checking account {number} of {len(customers)}: {customer['company_name']}")
         try:
             facts = gather_account_facts(customer, secrets, usage_by_customer, include_sample_data)
-            accounts.append(assess_account(customer, facts, date.today(), secrets))
+            accounts.append(assess_account(customer, facts, today, secrets))
         except (ApiError, requests.RequestException) as error:
             print(f"  SKIPPED, could not fetch its data: {error}")
             skipped_names.append(customer["company_name"])
@@ -59,6 +81,51 @@ def assess_all_accounts(customers, secrets, include_sample_data):
                                        -account["health"]["risk_score"],
                                        -account["health"]["expansion_score"]))
     return accounts, skipped_names
+
+
+def show_dry_run(accounts, access_token, today):
+    """Print everything that would be written. Returns how many tasks would be created."""
+    tasks_count = 0
+    for account in accounts:
+        print_account(account)
+        if not account["task"]:
+            continue
+        if publish.new_task_reasons(account, access_token, SIGNALS_DATABASE_PATH, today):
+            tasks_count += 1
+        else:
+            print("  (No new task: these reasons already have one.)")
+    return tasks_count
+
+
+def write_to_hubspot(accounts, access_token, today):
+    """Write these accounts to HubSpot. Returns how many tasks were created."""
+    sent_records = signal_store.load_sent_records(SIGNALS_DATABASE_PATH)
+    # Stop before changing anything if the token or the branch properties are not set up right
+    if any(publish.newest_branch(account) and
+           signal_store.needs_branch_update(publish.newest_branch(account), sent_records)
+           for account in accounts):
+        hubspot.check_branch_properties_are_ready(access_token)
+    created_properties = hubspot.create_missing_company_properties(access_token)
+    if created_properties:
+        print(f"Created HubSpot company properties: {', '.join(created_properties)}")
+    portal_id = hubspot.get_portal_id(access_token)
+
+    tasks_count = 0
+    for account in accounts:
+        try:
+            result = publish.publish_account(account, access_token, SIGNALS_DATABASE_PATH, today)
+        except (ApiError, requests.RequestException) as error:
+            print(f"ERROR: could not write {account['company_name']}: {error}")
+            continue
+        done = ["company updated"]
+        if result["branch_updated"]:
+            done.append("new branch recorded")
+        if result["task_id"]:
+            done.append(f"task {result['task_id']} created")
+            tasks_count += 1
+        print(f"{account['company_name']}: {', '.join(done)}")
+        print(f"  {hubspot.company_link(portal_id, result['company_id'])}")
+    return tasks_count
 
 
 def print_account(account):
@@ -90,14 +157,14 @@ def plain_text(task_body_html):
     return html.unescape(re.sub(r"<[^>]+>", "", with_line_breaks))
 
 
-def print_summary(accounts, skipped_names):
+def print_summary(accounts, skipped_names, tasks_count, is_dry_run):
     bands = [account["health"]["band"] for account in accounts]
-    print("\n--- Summary (dry run: nothing written to HubSpot) ---")
+    print("\n--- Summary" + (" (dry run: nothing written to HubSpot)" if is_dry_run else "") + " ---")
     print(f"Accounts checked        : {len(accounts)}")
     print(f"At risk                 : {bands.count(AT_RISK)}")
     print(f"Watch                   : {bands.count(WATCH)}")
     print(f"Expansion opportunities : {sum(account['health']['is_expansion_opportunity'] for account in accounts)}")
-    print(f"Tasks that would be made: {sum(1 for account in accounts if account['task'])}")
+    print(f"{'Tasks that would be made' if is_dry_run else 'Tasks created           '}: {tasks_count}")
     if skipped_names:
         print(f"Skipped (fetch failed)  : {', '.join(skipped_names)}")
     print(f"OpenAI cost this run    : ${openai_client.total_cost_in_dollars():.4f}")
