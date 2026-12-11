@@ -82,3 +82,8 @@ OPENAI_MODEL = "gpt-6-luna"  # a cheap model
 # US dollars per million tokens, from third-party price lists (Dec 2026). Check OpenAI's pricing page
 OPENAI_INPUT_PRICE_PER_MILLION = 0.10
 OPENAI_OUTPUT_PRICE_PER_MILLION = 0.50
+
+# ---- Demo reset ----
+# The HubSpot workflow stamps its name on every deal it creates, so the reset only removes those
+EXPANSION_PIPELINE_NAME = "Expansion"
+EXPANSION_WORKFLOW_NAME = "Expansion signal: new branch to deal + task"

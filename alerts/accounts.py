@@ -65,8 +65,7 @@ def assess_account(customer, facts, today, secrets):
         "weak_area": find_weak_area(health, secrets),
         "notes": None,
     }
-    account["uses_sample_data"] = account["renewal_is_sample"] or any(
-        reason["is_sample"] for reason in health["risk_reasons"] + health["expansion_reasons"])
+    account["uses_sample_data"] = uses_sample_data(health, account["renewal_is_sample"])
 
     # An account with nothing going on needs no AI summary
     if health["risk_reasons"] or health["expansion_reasons"]:
@@ -77,6 +76,14 @@ def assess_account(customer, facts, today, secrets):
     account["company_properties"] = hubspot.build_health_properties(account)
     account["task"] = messages.build_task(account) if health["task_is_due"] else None
     return account
+
+
+def uses_sample_data(health, renewal_is_sample):
+    """True only if made-up data changes the score or appears in the task."""
+    if any(reason["is_sample"] for reason in health["risk_reasons"] + health["expansion_reasons"]):
+        return True
+    # A sample renewal date matters when it doubles the risk, or when the task says "renewal in X days"
+    return renewal_is_sample and (health["renewal_doubled_risk"] or health["task_is_due"])
 
 
 def find_weak_area(health, secrets):

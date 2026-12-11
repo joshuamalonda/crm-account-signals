@@ -142,6 +142,13 @@ def record_branch_updated(database_path, branch_signal):
         )
 
 
+def clear_all_records(database_path):
+    """Forget everything written to HubSpot, so the next run creates it again. Used by the demo reset."""
+    with open_for_writing(database_path) as connection:
+        connection.execute("DELETE FROM health_tasks")
+        connection.execute("DELETE FROM sent_signals")
+
+
 @contextmanager
 def open_for_writing(database_path):
     """Open the database, creating the tables if needed. Saves the changes and closes it afterwards."""

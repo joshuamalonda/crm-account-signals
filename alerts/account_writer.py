@@ -11,6 +11,7 @@ Nothing here sends anything to a customer.
 
 import hashlib
 import json
+import re
 
 import requests
 
@@ -20,7 +21,7 @@ from alerts.settings import AI_RESULTS_FOLDER
 
 ACCOUNT_CACHE_FOLDER = AI_RESULTS_FOLDER / "accounts"
 # Change this when the instructions change, so old cached answers are not reused
-PROMPT_VERSION = "8"
+PROMPT_VERSION = "10"
 NEXT_STEP_ACTIONS = ["call", "email", "review meeting"]
 MAX_BRIEF_SENTENCES = 3
 
@@ -56,6 +57,8 @@ Rules:
 brief_sentences: 2 or 3 short, plain sentences telling the CSM what is going on. Cover the two or three
 most important items, not only S1, with their numbers and places. State facts; give no advice.
 The brief is internal, so name sensitive things plainly (a closure, a new owner, overdue accounts).
+Never refer to "the evidence", "items" or "cases", and never write an id like S1 or its kind in your text.
+Don't pad or repeat: a single fact needs only a single sentence.
 
 next_step: one action (call, email or review meeting) and a one-line reason that says what to do about S1.
 
@@ -70,6 +73,7 @@ It is about ONE topic only, the one in S1.
 - If S1 is a warning sign, check in kindly and offer help, without sounding like you are monitoring them.
 - Never mention scores, risk, closures, usage numbers, ownership, directors, overdue accounts or "sample data".
 - Never name a product or feature. This is a check-in, not a sales message.
+- If S1 is a branch that closed or went dormant, do not name or hint at that branch.
 End with one open question.
 
 Tone examples (copy the style, not the facts):
@@ -125,6 +129,9 @@ def check_answer(answer, known_ids):
     for part in answer["brief_sentences"] + [answer["next_step"], answer["draft_message"]]:
         if not part["signal_ids"] or not set(part["signal_ids"]) <= known_ids:
             raise ValueError("A claim does not point to real evidence")
+        written = " ".join(value for value in part.values() if isinstance(value, str))
+        if re.search(r"\bS\d+\b", written):
+            raise ValueError("The text mentions an internal id")
 
 
 def hide_names(text, placeholders):

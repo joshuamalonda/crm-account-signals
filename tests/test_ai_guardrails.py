@@ -23,6 +23,12 @@ class GuardrailTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_answer(answer(bad_ids), {"S1"})
 
+    def test_internal_ids_must_not_appear_in_the_text(self):
+        leaked = answer(["S1"])
+        leaked["draft_message"] = {"signal_ids": ["S1"], "text": "S1 is marked as growth."}
+        with self.assertRaises(ValueError):
+            check_answer(leaked, {"S1"})
+
     def test_answer_must_match_the_schema(self):
         good = {"weak_areas": [{"area": "medication", "quote_from_report": "x"}]}
         self.assertTrue(matches_schema(good, ANALYSIS_SCHEMA))

@@ -1,6 +1,7 @@
 """The wording of the HubSpot task and company fields."""
 
 import html
+import re
 
 from alerts import config
 from alerts.dates import nice_date, short_date
@@ -29,7 +30,7 @@ def reason_text(reason):
                 f"Latest: {reason['reason']}")
     if reason["signal_type"] in (config.RATING_DROPPED, config.RATING_IMPROVED):
         return f"{reason['reason']} ({count} branches like this.)"
-    return f"{reason['reason']} ({count} cases like this in the last year.)"
+    return f"{reason['reason']} (One of {count} like this in the last year.)"
 
 
 def is_several_new_registrations(reason):
@@ -139,6 +140,12 @@ def task_body(account):
     lines += ["", f"<b>{message_heading}</b>", html.escape(notes["draft_message"]).replace("\n", "<br>")]
     lines += ["", html.escape(f"Scored on {nice_date(account['scored_on'])}.")]
     return "<br>".join(lines)
+
+
+def plain_text(task_body_html):
+    """Turn the task's HTML into readable text for the terminal."""
+    with_line_breaks = task_body_html.replace("<br>", "\n")
+    return html.unescape(re.sub(r"<[^>]+>", "", with_line_breaks))
 
 
 def link_html(label, url):

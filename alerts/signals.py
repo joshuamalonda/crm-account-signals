@@ -194,7 +194,8 @@ def find_company_signals(company_facts):
         overdue_since = company_facts["accounts_overdue_since"]
         signals.append(build_company_signal(
             company_facts, config.ACCOUNTS_OR_INSOLVENCY, overdue_since,
-            f"Company accounts are overdue (due {nice_date(overdue_since)}).", "", "Company accounts overdue"))
+            f"Annual accounts are overdue at Companies House (they should have been filed by {nice_date(overdue_since)}).",
+            "", "Company accounts overdue"))
     for started_on in company_facts["insolvency_dates"]:
         signals.append(build_company_signal(
             company_facts, config.ACCOUNTS_OR_INSOLVENCY, started_on,

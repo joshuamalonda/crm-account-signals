@@ -238,6 +238,31 @@ def create_task(access_token, company_id, subject, body, today, owner_id=None):
     return call_hubspot("POST", "/crm/v3/objects/tasks", access_token, task)["id"]
 
 
+def list_records(access_token, object_type, property_names, with_companies=False):
+    """Every record of one type (e.g. "tasks" or "deals"), following the pages."""
+    query = f"limit=100&properties={','.join(property_names)}"
+    if with_companies:
+        query += "&associations=companies"
+    records, after = [], None
+    while True:
+        path = f"/crm/v3/objects/{object_type}?{query}" + (f"&after={after}" if after else "")
+        page = call_hubspot("GET", path, access_token)
+        records += page["results"]
+        after = ((page.get("paging") or {}).get("next") or {}).get("after")
+        if not after:
+            return records
+
+
+def delete_record(access_token, object_type, record_id):
+    """Move one record to HubSpot's recycle bin."""
+    call_hubspot("DELETE", f"/crm/v3/objects/{object_type}/{record_id}", access_token)
+
+
+def find_deal_pipeline_id(access_token, pipeline_name):
+    pipelines = call_hubspot("GET", "/crm/v3/pipelines/deals", access_token)["results"]
+    return next((pipeline["id"] for pipeline in pipelines if pipeline["label"] == pipeline_name), None)
+
+
 def add_working_days(start_date, working_days):
     """Count forward, skipping Saturdays and Sundays (bank holidays are not skipped)."""
     current_date = start_date
