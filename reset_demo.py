@@ -19,7 +19,7 @@ from alerts.settings import SIGNALS_DATABASE_PATH, load_customers, load_secrets
 # Fields the engine fills in. renewal_date is not here, so the sample dates survive a reset
 ENGINE_PROPERTIES = [
     "health_score", "health_band", "health_needs_attention", "health_brief", "health_last_scored",
-    "top_risk_reason", "top_expansion_reason", "suggested_next_step",
+    "top_risk_reason", "top_expansion_reason",
     hubspot.BRANCH_DATE_PROPERTY, hubspot.LATEST_SIGNAL_PROPERTY,
 ]
 

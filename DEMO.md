@@ -5,7 +5,7 @@ All commands run from the project folder.
 ## One-time setup
 
 1. In HubSpot, go to **CRM > Companies**, add a view, and filter **Health: needs attention** is **Yes**.
-2. Add the columns **Health band**, **Health score**, **Health brief** and **Suggested next step**.
+2. Add the columns **Health band**, **Health score**, **Health brief** and **Top risk reason**.
 3. Save the view as **Accounts needing attention** and keep the tab open.
 
 Re-enrolment must stay on in the "Expansion signal: new branch to deal" workflow.
@@ -25,7 +25,7 @@ command that changes the snapshot.
 
     .venv/bin/python preview_snapshot.py
 
-Read every brief, reason and next step. If something is wrong, fix it and repeat step 1.
+Read every brief, reason and task. If something is wrong, fix it and repeat step 1.
 
 ### 3. Demo run
 
@@ -63,10 +63,10 @@ Allow a minute afterwards for the HubSpot workflow to create the Expansion deals
 ## What to click
 
 1. **Accounts needing attention** view: "This is the CSM's Monday list."
-2. Open an **At risk** company: health score, brief, top risk reason and suggested next step.
+2. Open an **At risk** company: health score, brief and top risk reason.
 3. Open its **[Account Health]** task: the title leads with the newest event. Show the reasons,
    the CQC or Companies House links, what the inspection found weak and the Birdie feature that
-   helps, and the suggested next step. "The CSM decides what to say. Nothing goes to the customer."
+   helps, and why it matters. "The CSM decides what to do. Nothing goes to the customer."
 4. Go to **CRM > Deals**, pick the **Expansion** pipeline: the workflow created a deal for each new branch.
 
 Anything marked **(sample data)** is made up: product usage and renewal dates.

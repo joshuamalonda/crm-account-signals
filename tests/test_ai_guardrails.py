@@ -11,9 +11,8 @@ EVIDENCE = "Fake Care North (Leeds) was rated Requires Improvement on 1 Nov 2026
 PLACEHOLDERS = {"[company]": "Fake Care", "[branch 1]": "Fake Care North (Leeds)"}
 
 
-def answer(signal_ids, action="Call them about the rating."):
-    return {"brief_sentences": [{"signal_ids": signal_ids}],
-            "next_step": {"signal_ids": signal_ids, "action": action}}
+def answer(signal_ids, sentence="The rating fell."):
+    return {"brief_sentences": [{"signal_ids": signal_ids, "sentence": sentence}]}
 
 
 class GuardrailTests(unittest.TestCase):
@@ -25,11 +24,7 @@ class GuardrailTests(unittest.TestCase):
 
     def test_internal_ids_must_not_appear_in_the_text(self):
         with self.assertRaises(ValueError):
-            check_answer(answer(["S1"], "Call them about S1."), {"S1"})
-
-    def test_a_script_is_not_accepted_as_a_next_step(self):
-        with self.assertRaises(ValueError):
-            check_answer(answer(["S1"], "Hi there, just checking in!"), {"S1"})
+            check_answer(answer(["S1"], "S1 is marked as growth."), {"S1"})
 
     def test_answer_must_match_the_schema(self):
         good = {"weak_areas": [{"area": "medication", "quote_from_report": "x"}]}
@@ -49,7 +44,7 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual(restore_names(hidden, PLACEHOLDERS), EVIDENCE)
 
     def test_template_is_used_words_only_from_the_evidence(self):
-        notes = template_notes([{"id": "S1", "text": EVIDENCE}], support_only=False)
+        notes = template_notes([{"id": "S1", "text": EVIDENCE}])
         self.assertEqual(notes["brief"], EVIDENCE)
         self.assertTrue(notes["from_template"])
 

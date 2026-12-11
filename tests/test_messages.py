@@ -1,5 +1,6 @@
 """Task titles lead with the newest dated signal, then the band and main reason."""
 
+import re
 import unittest
 
 from alerts import config, messages
@@ -12,7 +13,7 @@ def account_with(*signals):
     health = score_account(list(signals), TODAY)
     return {"company_name": "Fake Care", "health": health, "scored_on": TODAY.isoformat(),
             "uses_sample_data": False, "renewal_is_sample": False, "weak_area": None,
-            "notes": {"next_step": "Call the Leeds branch."}}
+            "notes": {"brief": "Test."}}
 
 
 def signal(signal_type, signal_date, summary):
@@ -31,10 +32,16 @@ class HeadlineTests(unittest.TestCase):
         self.assertEqual(task["subject"], f"[Account Health] {headline} | Fake Care")
         self.assertTrue(task["body"].startswith(f"<b>{headline}</b>"))
 
-    def test_task_has_a_next_step_and_no_message_to_send(self):
+    def test_task_says_why_the_title_signal_matters(self):
         body = messages.build_task(account_with(OLD_DROP, OLD_VACANCY, NEW_BRANCH))["body"]
-        self.assertIn("<b>Suggested next step</b><br>Call the Leeds branch.", body)
-        self.assertNotIn("message", body.lower())
+        self.assertIn(f"<b>Why it matters</b><br>{messages.WHY_IT_MATTERS[config.NEW_BRANCH]}", body)
+        self.assertNotIn("next step", body.lower())
+
+    def test_every_signal_has_a_fact_and_never_an_instruction(self):
+        every_signal = set(config.RISK_WEIGHTS) | set(config.EXPANSION_WEIGHTS)
+        self.assertEqual(set(messages.WHY_IT_MATTERS), every_signal)
+        for text in messages.WHY_IT_MATTERS.values():
+            self.assertIsNone(re.search(r"\b(call|email|book|you should)\b", text, re.IGNORECASE), text)
 
     def test_main_reason_is_not_repeated_when_it_is_the_newest(self):
         owner = signal(config.NEW_OWNER, "2026-10-29", "New owner recorded")

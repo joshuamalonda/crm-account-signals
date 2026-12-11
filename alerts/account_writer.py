@@ -1,4 +1,4 @@
-"""Ask OpenAI for the words a CSM reads: an account brief and a suggested next step.
+"""Ask OpenAI for the account brief a CSM reads.
 
 Guardrails:
 - The model only sees the evidence we give it, and every part must say which signals it used.
@@ -21,9 +21,7 @@ from alerts.settings import AI_RESULTS_FOLDER
 
 ACCOUNT_CACHE_FOLDER = AI_RESULTS_FOLDER / "accounts"
 # Change this when the instructions change, so old cached answers are not reused
-PROMPT_VERSION = "12"
-# A next step must start with one of these, so it reads as an action and not a script
-NEXT_STEP_VERBS = ("Call ", "Email ", "Book ")
+PROMPT_VERSION = "13"
 MAX_BRIEF_SENTENCES = 3
 
 SIGNAL_ID_LIST = {"type": "array", "items": {"type": "string"}}
@@ -37,7 +35,6 @@ def object_schema(**properties):
 
 NOTES_SCHEMA = object_schema(
     brief_sentences={"type": "array", "items": object_schema(sentence={"type": "string"}, signal_ids=SIGNAL_ID_LIST)},
-    next_step=object_schema(action={"type": "string"}, signal_ids=SIGNAL_ID_LIST),
 )
 
 INSTRUCTIONS = """You help a customer success manager (CSM) at Birdie, a software company for homecare providers.
@@ -47,7 +44,7 @@ Everything you write is internal: only the CSM reads it.
 Rules:
 - Use ONLY facts in the evidence. Never add names, numbers, dates, places, causes or feelings that are not there.
 - Write numbers as digits, and never work out new numbers (no sums, differences or totals).
-- Every part of your answer must list the ids of the evidence it relies on.
+- Every sentence must list the ids of the evidence it relies on.
 - Keep placeholders like [company] and [place 1] exactly as written. A branch is "the [place 1] branch".
 - Some evidence is marked "(sample data)". In the brief, write "(sample data)" right after
   facts from those items, and never after a fact from any other item.
@@ -60,17 +57,6 @@ Name sensitive things plainly (a closure, a new owner, overdue accounts).
 Never refer to "the evidence", "items" or "cases", and never write an id like S1 or its kind in your text.
 Don't pad or repeat: a single fact needs only a single sentence.
 
-next_step.action: ONE plain instruction to the CSM, under 20 words.
-It is about the item marked "title_topic", or S1 if none is marked, and nothing else.
-- Start with "Call", "Email" or "Book", then say who or which branch, and what it is about.
-- It is a to-do, not a script: no greeting, no quoted words, no questions, and never "you" or "your".
-- Do not include numbers, dates or "(sample data)".
-
-Examples (copy the style, not the facts):
-"Call the [place 1] branch about recruitment support while they have no registered manager."
-"Call [company] to find out why logged visits have fallen."
-"Email [company] to introduce Birdie to the new owner."
-"Book a review meeting with [company] about plan capacity."
 """
 
 SUPPORT_ONLY_NOTE = """
@@ -79,7 +65,7 @@ not as a risk of losing them."""
 
 
 def write_account_notes(evidence, placeholders, support_only, openai_api_key):
-    """Return {"brief", "next_step", "from_template"}.
+    """Return {"brief", "from_template"}.
 
     evidence is a list of {"id", "text"}; placeholders maps e.g. "[company]" to the real name.
     """
@@ -88,10 +74,9 @@ def write_account_notes(evidence, placeholders, support_only, openai_api_key):
         answer = ask_with_cache(hidden_evidence, support_only, openai_api_key)
     except (ApiError, requests.RequestException, ValueError, KeyError) as error:
         print(f"  OpenAI unavailable, using the plain template instead ({type(error).__name__})")
-        return template_notes(evidence, support_only)
+        return template_notes(evidence)
     return {
         "brief": restore_names(" ".join(item["sentence"] for item in answer["brief_sentences"]), placeholders),
-        "next_step": restore_names(answer["next_step"]["action"], placeholders),
         "from_template": False,
     }
 
@@ -116,14 +101,11 @@ def check_answer(answer, known_ids):
     """Reject an answer that is the wrong length or has a claim not tied to real evidence."""
     if not 1 <= len(answer["brief_sentences"]) <= MAX_BRIEF_SENTENCES:
         raise ValueError("The brief must be at most 3 sentences")
-    for part in answer["brief_sentences"] + [answer["next_step"]]:
+    for part in answer["brief_sentences"]:
         if not part["signal_ids"] or not set(part["signal_ids"]) <= known_ids:
             raise ValueError("A claim does not point to real evidence")
-        written = " ".join(value for value in part.values() if isinstance(value, str))
-        if re.search(r"\bS\d+\b", written):
+        if re.search(r"\bS\d+\b", part["sentence"]):
             raise ValueError("The text mentions an internal id")
-    if not answer["next_step"]["action"].startswith(NEXT_STEP_VERBS):
-        raise ValueError("The next step must be an action for the CSM")
 
 
 def hide_names(text, placeholders):
@@ -139,14 +121,6 @@ def restore_names(text, placeholders):
     return text
 
 
-def template_notes(evidence, support_only):
+def template_notes(evidence):
     """Plain wording used when the AI cannot be reached. It only repeats the evidence."""
-    if support_only:
-        next_step = "Email the customer to offer support while they recruit a registered manager."
-    else:
-        next_step = "Call the customer about the recent changes listed in this task."
-    return {
-        "brief": " ".join(item["text"] for item in evidence[:2]),
-        "next_step": next_step,
-        "from_template": True,
-    }
+    return {"brief": " ".join(item["text"] for item in evidence[:2]), "from_template": True}

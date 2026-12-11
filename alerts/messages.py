@@ -10,6 +10,23 @@ from alerts.dates import nice_date, short_date
 TASK_TAG = "[Account Health]"
 SAMPLE_LABEL = "(sample data)"
 REASONS_PER_TASK = 2
+# Facts only, never instructions: the CSM decides what to do
+WHY_IT_MATTERS = {
+    config.RATING_DROPPED: "A rating below Good means CQC found parts of the service that need to improve.",
+    config.MANAGER_LEFT: "The registered manager is the person legally responsible, with the provider, "
+                         "for how the service is run.",
+    config.BRANCH_DORMANT: "A dormant branch is registered with CQC but is not providing care.",
+    config.BRANCH_CLOSED: "A closed branch means the customer has one fewer site delivering care.",
+    config.NEW_OWNER: "A change of owner can lead to existing suppliers and software being reviewed.",
+    config.ACCOUNTS_OR_INSOLVENCY: "Overdue accounts or insolvency filings can be a sign of financial pressure.",
+    config.DIRECTOR_CHANGE: "A change of director can change who makes decisions about suppliers.",
+    config.USAGE_DROPPED: "A fall in logged visits means less care is being recorded in Birdie than before.",
+    config.NO_RECENT_CONTACT: "Problems are more likely to go unnoticed when there has been no recent contact.",
+    config.NEW_BRANCH: "A new branch is another site that could use Birdie.",
+    config.ACQUISITION: "A branch taken over from another provider may still be using a different system.",
+    config.RATING_IMPROVED: "An improved rating shows CQC found the service had got better.",
+    config.NEAR_PLAN_LIMIT: "There is little room left on the current plan for more care recipients.",
+}
 
 
 def label_if_sample(text, account):
@@ -49,12 +66,12 @@ def renewal_text(account):
     return f"{text} {SAMPLE_LABEL}" if account["renewal_is_sample"] else text
 
 
-def next_step_text(account):
-    """What the CSM should do, e.g. "Call the York branch about recruitment support." """
-    notes = account["notes"]
-    if not notes or not account["health"]["needs_attention"]:
-        return "No action needed."
-    return label_if_sample(notes["next_step"], account)
+def why_it_matters(account):
+    """One fact about the signal the task title leads with."""
+    health = account["health"]
+    signal = newest_dated_signal(health) or main_reason(health)
+    text = WHY_IT_MATTERS[signal["signal_type"]]
+    return f"{text} {SAMPLE_LABEL}" if signal["is_sample"] else text
 
 
 def headline(account):
@@ -135,7 +152,7 @@ def task_body(account):
         lines += ["", html.escape(weak_area_text(account["weak_area"]))]
     if health["days_to_renewal"] is not None:
         lines += ["", html.escape(renewal_text(account))]
-    lines += ["", "<b>Suggested next step</b>", html.escape(next_step_text(account))]
+    lines += ["", "<b>Why it matters</b>", html.escape(why_it_matters(account))]
     lines += ["", html.escape(f"Scored on {nice_date(account['scored_on'])}.")]
     return "<br>".join(lines)
 

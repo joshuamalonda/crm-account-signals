@@ -47,7 +47,6 @@ CUSTOM_COMPANY_PROPERTIES = [
     text_property("health_brief", "Health brief"),
     text_property("top_risk_reason", "Top risk reason"),
     text_property("top_expansion_reason", "Top expansion reason"),
-    text_property("suggested_next_step", "Suggested next step"),
     {"name": "health_last_scored", "label": "Health last scored", "type": "date", "fieldType": "date"},
     {"name": "renewal_date", "label": "Renewal date", "type": "date", "fieldType": "date"},
     choice_property("renewal_date_is_sample", "Renewal date is sample data", YES_NO),
@@ -189,7 +188,6 @@ def build_health_properties(account):
         "health_brief": messages.label_if_sample(brief, account),
         "top_risk_reason": messages.reason_text(top_risk) if top_risk else "",
         "top_expansion_reason": messages.reason_text(top_expansion) if top_expansion else "",
-        "suggested_next_step": messages.next_step_text(account),
         "health_last_scored": account["scored_on"],
     }
 
