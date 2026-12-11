@@ -101,6 +101,13 @@ def find_weak_area(health, secrets):
     return report_analysis.top_weak_area_with_feature(weak_areas)
 
 
+def evidence_kind(reason):
+    """Tells the AI what sort of fact this is, which changes how it should talk about it."""
+    if messages.is_several_new_registrations(reason):
+        return "new registrations"
+    return "growth" if reason["signal_type"] in config.EXPANSION_WEIGHTS else "warning sign"
+
+
 def build_evidence(account):
     """The numbered facts the AI is allowed to use, and the names to hide while it reads them."""
     health = account["health"]
@@ -113,14 +120,16 @@ def build_evidence(account):
     placeholders = {"[company]": account["company_name"]}
     items = []
     for reason in reasons:
-        if reason.get("location_name"):
-            branch = f"{reason['location_name']} ({reason['town']})"
-            placeholders[f"[branch {len(placeholders)}]"] = branch
         text = messages.reason_text(reason)
+        if reason.get("location_name"):
+            place = reason["town"] or reason["location_name"]
+            # "Brand - York (York)" reads badly, so the AI only ever sees "the York branch"
+            text = text.replace(f"{reason['location_name']} ({reason['town']})", f"the {place} branch")
+            if place not in placeholders.values():
+                placeholders[f"[place {len(placeholders)}]"] = place
         if reason["signal_type"] == config.RATING_DROPPED and account["weak_area"]:
             text += " " + messages.weak_area_text(account["weak_area"])
-        kind = "growth" if reason["signal_type"] in config.EXPANSION_WEIGHTS else "warning sign"
-        items.append({"kind": kind, "text": text})
+        items.append({"kind": evidence_kind(reason), "text": text})
     if health["renewal_doubled_risk"]:
         items.append({"kind": "renewal", "text": messages.renewal_text(account)})
     evidence = [{"id": f"S{number}", **item} for number, item in enumerate(items, start=1)]

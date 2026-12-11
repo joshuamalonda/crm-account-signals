@@ -19,18 +19,23 @@ def days_from_today(days):
 
 
 class RecencyTests(unittest.TestCase):
-    def risk_of_rating_drop(self, days_old):
-        return score_account([signal(config.RATING_DROPPED, days_old)], TODAY)["risk_score"]
+    def risk_of_closure(self, days_old):
+        return score_account([signal(config.BRANCH_CLOSED, days_old)], TODAY)["risk_score"]
 
     def test_full_weight_under_90_days(self):
-        self.assertEqual(self.risk_of_rating_drop(89), 30)
+        self.assertEqual(self.risk_of_closure(89), 20)
 
     def test_half_weight_from_90_to_365_days(self):
-        self.assertEqual(self.risk_of_rating_drop(90), 15)
-        self.assertEqual(self.risk_of_rating_drop(365), 15)
+        self.assertEqual(self.risk_of_closure(90), 10)
+        self.assertEqual(self.risk_of_closure(365), 10)
 
     def test_ignored_after_a_year(self):
-        self.assertEqual(self.risk_of_rating_drop(366), 0)
+        self.assertEqual(self.risk_of_closure(366), 0)
+
+    def test_ratings_never_age(self):
+        dropped = score_account([signal(config.RATING_DROPPED, 2000)], TODAY)
+        improved = score_account([signal(config.RATING_IMPROVED, 2000)], TODAY)
+        self.assertEqual((dropped["risk_score"], improved["expansion_score"]), (30, 10))
 
     def test_quiet_contact_never_ages_out(self):
         health = score_account([signal(config.NO_RECENT_CONTACT, 500)], TODAY)

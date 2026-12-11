@@ -70,5 +70,23 @@ def latest_rating_change(location):
     return history[-2], history[-1]
 
 
+def live_rating_drop(location):
+    """Return (last good rating, current rating) if the location fell from Good or better and is still below it.
+
+    A second poor inspection does not cancel the drop: it stays until the rating is Good again.
+    """
+    history = rating_history(location)
+    if not history or is_good_or_better(history[-1]):
+        return None
+    for earlier in reversed(history[:-1]):
+        if is_good_or_better(earlier):
+            return earlier, history[-1]
+    return None
+
+
+def is_good_or_better(rating_entry):
+    return rank_of(rating_entry) >= RATING_RANK["good"]
+
+
 def rank_of(rating_entry):
     return RATING_RANK[rating_entry["rating"].lower()]

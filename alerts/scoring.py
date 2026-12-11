@@ -2,6 +2,7 @@
 
 The order is:
   1. Each signal gets its weight, halved if it is 90-365 days old and dropped if older.
+     Ratings are the exception: the current rating counts in full however old it is.
   2. Each signal type counts once per account (its strongest case).
   3. A director change only counts if there is another real risk.
   4. A bonus is added when a manager leaving comes with another warning sign.

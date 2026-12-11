@@ -8,7 +8,7 @@ from datetime import date
 
 from alerts import config
 from alerts.dates import days_between, nice_date
-from alerts.ratings import RATING_RANK, latest_rating_change, rank_of
+from alerts.ratings import is_good_or_better, latest_rating_change, live_rating_drop, rank_of
 
 CQC_WEBSITE_URL = "https://www.cqc.org.uk"
 COMPANIES_HOUSE_WEBSITE_URL = "https://find-and-update.company-information.service.gov.uk"
@@ -74,13 +74,11 @@ def place_name(location):
 
 
 def rating_dropped(location):
-    """The latest rating is worse than the one before, and is Requires Improvement or Inadequate."""
-    change = latest_rating_change(location)
-    if not change:
+    """The rating fell from Good or better and is still Requires Improvement or Inadequate."""
+    drop = live_rating_drop(location)
+    if not drop:
         return None
-    previous, latest = change
-    if rank_of(latest) >= rank_of(previous) or rank_of(latest) > RATING_RANK["requires improvement"]:
-        return None
+    previous, latest = drop
     reason = (f"{place_name(location)} was rated {latest['rating']} on {nice_date(latest['date'])}, "
               f"down from {previous['rating']}.")
     return build_location_signal(location, config.RATING_DROPPED, latest["date"], reason,
@@ -94,7 +92,7 @@ def rating_improved(location):
     if not change:
         return None
     previous, latest = change
-    if rank_of(latest) <= rank_of(previous) or rank_of(latest) < RATING_RANK["good"]:
+    if rank_of(latest) <= rank_of(previous) or not is_good_or_better(latest):
         return None
     reason = (f"{place_name(location)} improved to {latest['rating']} on {nice_date(latest['date'])}, "
               f"up from {previous['rating']}.")

@@ -21,8 +21,8 @@ def main():
     for account in accounts:
         evidence = [{"id": f"S{number}", **item} for number, item in enumerate(account["evidence"], start=1)]
         placeholders = {"[company]": account["company"]}
-        for number, branch in enumerate(account["branches"], start=1):
-            placeholders[f"[branch {number}]"] = branch
+        for number, place in enumerate(account["places"], start=1):
+            placeholders[f"[place {number}]"] = place
         notes = write_account_notes(evidence, placeholders, account["support_only"], api_key)
         problems = check_notes(notes, account)
         problem_count += bool(problems)

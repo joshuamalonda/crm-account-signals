@@ -49,8 +49,9 @@ SIGNALS_THAT_CANNOT_UNLOCK_OTHERS = {DIRECTOR_CHANGE, NO_RECENT_CONTACT}
 # ---- Recency ----
 FULL_WEIGHT_UNDER_DAYS = 90   # newer than this: full weight
 IGNORE_OVER_DAYS = 365        # older than this: ignored. In between: half weight
-# These describe how things are today, so their age never reduces them
-SIGNALS_WITHOUT_RECENCY = {NO_RECENT_CONTACT}
+# These describe how things are today, so their age never reduces them.
+# A rating counts in full until a newer rating replaces it.
+SIGNALS_WITHOUT_RECENCY = {NO_RECENT_CONTACT, RATING_DROPPED, RATING_IMPROVED}
 
 # ---- Renewal ----
 RENEWAL_WINDOW_DAYS = 90

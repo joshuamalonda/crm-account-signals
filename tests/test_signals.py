@@ -31,6 +31,18 @@ class LocationSignalTests(unittest.TestCase):
         # Dated by the day it was published, not the day of the assessment
         self.assertEqual(signal["signal_date"], "2026-10-20")
 
+    def test_a_second_poor_rating_keeps_the_drop_live(self):
+        location = dict(LOCATIONS["rating_drop_old_format"])
+        location["assessment"] = [{"assessmentPlanPublishedDateTime": "2026-12-01 09:00:00",
+                                   "ratings": {"asgRatings": [{"rating": "Inadequate"}]}}]
+        self.assertIn("rated Inadequate", signals.rating_dropped(location)["reason"])
+
+    def test_a_newer_good_rating_ends_the_drop(self):
+        location = dict(LOCATIONS["rating_drop_old_format"])
+        location["assessment"] = [{"assessmentPlanPublishedDateTime": "2026-12-01 09:00:00",
+                                   "ratings": {"asgRatings": [{"rating": "Good"}]}}]
+        self.assertIsNone(signals.rating_dropped(location))
+
     def test_outstanding_to_good_is_not_a_drop_worth_flagging(self):
         self.assertIsNone(signals.rating_dropped(LOCATIONS["outstanding_to_good"]))
 

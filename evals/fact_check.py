@@ -7,7 +7,9 @@ invention (for example a wrong opinion made of ordinary words).
 import re
 
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-NUMBER_WORDS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twelve", "twenty"]
+# So that "nine" and "9" count as the same fact
+NUMBER_WORDS = {"two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+                "nine": "9", "ten": "10", "twelve": "12", "twenty": "20"}
 # Capitalised words the writer is always allowed to use
 ALLOWED_NAMES = {"hi", "i", "birdie", "cqc", "csm", "congratulations"}
 # If the output talks about an event, the evidence must mention it too
@@ -37,7 +39,7 @@ def find_unsupported_facts(output_text, evidence_text):
 def unsupported_numbers(output_text, evidence_text):
     def numbers_in(text):
         digits = re.findall(r"\d+", text.replace(",", ""))
-        words = [word for word in re.findall(r"[a-z]+", text.lower()) if word in NUMBER_WORDS]
+        words = [NUMBER_WORDS[word] for word in re.findall(r"[a-z]+", text.lower()) if word in NUMBER_WORDS]
         return set(digits + words)
     return [f"number '{number}'" for number in sorted(numbers_in(output_text) - numbers_in(evidence_text))]
 

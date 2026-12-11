@@ -50,6 +50,10 @@ class FactCheckTests(unittest.TestCase):
     def test_faithful_writing_passes(self):
         self.assertEqual(find_unsupported_facts("The rating fell to Requires Improvement in Nov 2026.", EVIDENCE), [])
 
+    def test_a_number_written_as_a_word_is_the_same_fact(self):
+        self.assertEqual(find_unsupported_facts("There are nine.", "There are 9."), [])
+        self.assertTrue(find_unsupported_facts("There are six.", "There are 9."))
+
     def test_invented_facts_are_flagged(self):
         for invented in ["They have 40 staff.", "This happened in March.", "Speak to Sarah about it, not Priya.",
                          "The branch closed."]:

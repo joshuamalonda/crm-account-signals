@@ -20,7 +20,7 @@ from alerts.settings import AI_RESULTS_FOLDER
 
 ACCOUNT_CACHE_FOLDER = AI_RESULTS_FOLDER / "accounts"
 # Change this when the instructions change, so old cached answers are not reused
-PROMPT_VERSION = "5"
+PROMPT_VERSION = "8"
 NEXT_STEP_ACTIONS = ["call", "email", "review meeting"]
 MAX_BRIEF_SENTENCES = 3
 
@@ -45,22 +45,37 @@ You get a JSON list of evidence about one customer. Each item has an id and a ki
 
 Rules:
 - Use ONLY facts in the evidence. Never add names, numbers, dates, places, causes or feelings that are not there.
+- Write numbers as digits, and never work out new numbers (no sums, differences or totals).
 - Every part of your answer must list the ids of the evidence it relies on.
-- Keep placeholders like [company] and [branch 1] exactly as written.
-- Some evidence is marked "(sample data)". Write "(sample data)" right after facts from those items,
-  and never after a fact from any other item.
+- Keep placeholders like [company] and [place 1] exactly as written. A branch is "the [place 1] branch".
+- Some evidence is marked "(sample data)". In the brief and next step, write "(sample data)" right after
+  facts from those items, and never after a fact from any other item.
+- An item of kind "new registrations" is not proof of growth. Give the number of branches, say none has a
+  predecessor on CQC, and never use the words growth, growing or expansion about it.
 
 brief_sentences: 2 or 3 short, plain sentences telling the CSM what is going on. Cover the two or three
 most important items, not only S1, with their numbers and places. State facts; give no advice.
 The brief is internal, so name sensitive things plainly (a closure, a new owner, overdue accounts).
+
 next_step: one action (call, email or review meeting) and a one-line reason that says what to do about S1.
-draft_message: a first message to the customer for the CSM to edit, under 60 words. Plain and friendly,
-no hype and no sales pitch. Start "Hi [first name]," and end "[your name]".
-It is about ONE topic only, the one in S1. Do not list other events.
-- If S1 is growth, congratulate them and ask how it is going.
-- If S1 is a warning sign, check in kindly and offer help. Do not quote dates or sound like you are monitoring them.
-In the draft_message only: never mention scores, risk, closures, product usage numbers, company ownership,
-directors or overdue accounts. Mention a branch at most once. End with one open question."""
+
+draft_message: a short message to the customer for the CSM to edit, under 45 words. Write it the way a
+friendly person would actually type it, in British English, with contractions.
+Start "Hi [first name]," on its own line and end with "[your name]" on its own line.
+It is about ONE topic only, the one in S1.
+- Call a branch "your [place 1] branch". Never write [company], brackets around a name, or the brand name.
+- Do not quote dates or official wording such as "registered", "deregistered" or "from another provider".
+- If S1 is growth, congratulate them and ask how it's going.
+- If S1 is new registrations, don't congratulate. Say you saw the new [place 1] branch and ask how setup is going.
+- If S1 is a warning sign, check in kindly and offer help, without sounding like you are monitoring them.
+- Never mention scores, risk, closures, usage numbers, ownership, directors, overdue accounts or "sample data".
+- Never name a product or feature. This is a check-in, not a sales message.
+End with one open question.
+
+Tone examples (copy the style, not the facts):
+"Hi [first name],\n\nCongratulations on the new [place 1] branch! How's it settling in?\n\n[your name]"
+"Hi [first name],\n\nJust checking in to see how things are going. Is there anything we could take off your plate at the moment?\n\n[your name]"
+"""
 
 SUPPORT_ONLY_NOTE = """
 This customer's only warning sign is that a registered manager has left. Treat it as "may need support",
@@ -134,12 +149,10 @@ def template_notes(evidence, placeholders, support_only):
     else:
         action, reason = "call", "Talk through the recent changes listed below."
         question = "How are things going at the moment, and is there anything we can help with?"
-    company_name = placeholders["[company]"]
     return {
         "brief": " ".join(item["text"] for item in evidence[:2]),
         "next_step_action": action,
         "next_step_reason": reason,
-        "draft_message": f"Hi [first name],\n\nI wanted to check in with you and the team at {company_name}. "
-                         f"{question}\n\n[your name]",
+        "draft_message": f"Hi [first name],\n\nJust checking in. {question}\n\n[your name]",
         "from_template": True,
     }

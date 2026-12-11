@@ -2,6 +2,7 @@
 
 import html
 
+from alerts import config
 from alerts.dates import nice_date
 
 # Every task the engine creates starts with this, so the demo reset can find them
@@ -19,9 +20,20 @@ def label_if_sample(text, account):
 
 def reason_text(reason):
     """The reason, plus how many cases there were if more than one."""
-    if reason["case_count"] > 1:
-        return f"{reason['reason']} ({reason['case_count']} cases like this in the last year.)"
-    return reason["reason"]
+    count = reason["case_count"]
+    if count == 1:
+        return reason["reason"]
+    if is_several_new_registrations(reason):
+        # CQC does not say why these appeared, so give the facts without calling it growth
+        return (f"{count} branches were registered in the last year, none with a predecessor on CQC. "
+                f"Latest: {reason['reason']}")
+    if reason["signal_type"] in (config.RATING_DROPPED, config.RATING_IMPROVED):
+        return f"{reason['reason']} ({count} branches like this.)"
+    return f"{reason['reason']} ({count} cases like this in the last year.)"
+
+
+def is_several_new_registrations(reason):
+    return reason["signal_type"] == config.NEW_BRANCH and reason["case_count"] > 1
 
 
 def weak_area_text(weak_area):
