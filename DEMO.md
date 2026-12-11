@@ -66,7 +66,7 @@ Allow a minute afterwards for the HubSpot workflow to create the Expansion deals
 2. Open an **At risk** company: health score, brief and top risk reason.
 3. Open its **[Account Health]** task: the title leads with the newest event. Show the reasons,
    the CQC or Companies House links, what the inspection found weak and the Birdie feature that
-   helps, and why it matters. "The CSM decides what to do. Nothing goes to the customer."
+   helps, and why each reason matters. "The CSM decides what to do. Nothing goes to the customer."
 4. Go to **CRM > Deals**, pick the **Expansion** pipeline: the workflow created a deal for each new branch.
 
 Anything marked **(sample data)** is made up: product usage and renewal dates.

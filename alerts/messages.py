@@ -66,12 +66,10 @@ def renewal_text(account):
     return f"{text} {SAMPLE_LABEL}" if account["renewal_is_sample"] else text
 
 
-def why_it_matters(account):
-    """One fact about the signal the task title leads with."""
-    health = account["health"]
-    signal = newest_dated_signal(health) or main_reason(health)
-    text = WHY_IT_MATTERS[signal["signal_type"]]
-    return f"{text} {SAMPLE_LABEL}" if signal["is_sample"] else text
+def why_it_matters(reason):
+    """One fact about why this kind of signal matters."""
+    text = f"Why it matters: {WHY_IT_MATTERS[reason['signal_type']]}"
+    return f"{text} {SAMPLE_LABEL}" if reason["is_sample"] else text
 
 
 def headline(account):
@@ -146,13 +144,13 @@ def task_body(account):
     lines = [f"<b>{html.escape(first_line)}</b>", "", "<b>Why</b>"]
     for number, reason in enumerate(top_reasons(health), start=1):
         lines.append(html.escape(f"{number}. {reason_text(reason)}"))
+        lines.append(html.escape(why_it_matters(reason)))
         if reason["link"]:
             lines.append(link_html(reason["link_label"], reason["link"]))
     if account["weak_area"]:
         lines += ["", html.escape(weak_area_text(account["weak_area"]))]
     if health["days_to_renewal"] is not None:
         lines += ["", html.escape(renewal_text(account))]
-    lines += ["", "<b>Why it matters</b>", html.escape(why_it_matters(account))]
     lines += ["", html.escape(f"Scored on {nice_date(account['scored_on'])}.")]
     return "<br>".join(lines)
 

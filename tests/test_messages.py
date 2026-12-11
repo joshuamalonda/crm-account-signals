@@ -32,9 +32,11 @@ class HeadlineTests(unittest.TestCase):
         self.assertEqual(task["subject"], f"[Account Health] {headline} | Fake Care")
         self.assertTrue(task["body"].startswith(f"<b>{headline}</b>"))
 
-    def test_task_says_why_the_title_signal_matters(self):
+    def test_each_reason_shown_says_why_it_matters(self):
         body = messages.build_task(account_with(OLD_DROP, OLD_VACANCY, NEW_BRANCH))["body"]
-        self.assertIn(f"<b>Why it matters</b><br>{messages.WHY_IT_MATTERS[config.NEW_BRANCH]}", body)
+        self.assertEqual(body.count("Why it matters:"), 2)
+        for signal_type in [config.RATING_DROPPED, config.NEW_BRANCH]:
+            self.assertIn(f"Why it matters: {messages.WHY_IT_MATTERS[signal_type]}", body)
         self.assertNotIn("next step", body.lower())
 
     def test_every_signal_has_a_fact_and_never_an_instruction(self):
