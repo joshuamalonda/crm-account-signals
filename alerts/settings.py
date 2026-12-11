@@ -13,7 +13,7 @@ AI_RESULTS_FOLDER = DATA_FOLDER / "ai"
 SIGNALS_DATABASE_PATH = DATA_FOLDER / "signals.db"
 CUSTOMERS_FILE_PATH = PROJECT_FOLDER / "customers.json"
 
-REQUIRED_SECRET_NAMES = ["CQC_API_KEY", "HUBSPOT_ACCESS_TOKEN", "SLACK_WEBHOOK_URL", "OPENAI_API_KEY"]
+REQUIRED_SECRET_NAMES = ["CQC_API_KEY", "HUBSPOT_ACCESS_TOKEN", "OPENAI_API_KEY"]
 
 
 def load_secrets(secret_names=REQUIRED_SECRET_NAMES):
@@ -27,6 +27,12 @@ def load_secrets(secret_names=REQUIRED_SECRET_NAMES):
     if missing_names:
         raise SystemExit(f"Missing in .env: {', '.join(missing_names)}")
     return secrets
+
+
+def read_optional_secret(name):
+    """A secret we can manage without. Returns "" if it is not in .env."""
+    load_dotenv(PROJECT_FOLDER / ".env")
+    return os.getenv(name, "").strip()
 
 
 def load_customers():

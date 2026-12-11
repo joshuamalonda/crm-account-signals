@@ -17,7 +17,8 @@ COMPANIES_HOUSE_WEBSITE_URL = "https://find-and-update.company-information.servi
 def build_signal(signal_type, signal_date, reason, source_id, link=None, link_label=None, **extra_details):
     """Shared shape for every signal, so later steps can treat them all the same way.
 
-    source_id is the CQC location ID, company number or customer key the signal is about.
+    source_id is the CQC location ID, company number or account ID the signal is about.
+    The account ID is a CQC provider ID, never a customer name, because the database is public.
     """
     return {
         "signal_type": signal_type,
@@ -83,7 +84,8 @@ def rating_dropped(location):
     reason = (f"{place_name(location)} was rated {latest['rating']} on {nice_date(latest['date'])}, "
               f"down from {previous['rating']}.")
     return build_location_signal(location, config.RATING_DROPPED, latest["date"], reason,
-                                 page="/reports", link_label="CQC report", report_id=latest["report_id"])
+                                 page="/reports", link_label="CQC report",
+                                 report_id=latest["report_id"], report_commentary=latest.get("commentary"))
 
 
 def rating_improved(location):
@@ -200,13 +202,13 @@ def build_company_signal(company_facts, signal_type, signal_date, reason, page):
 
 # ---------------------------------------------------------------- Product usage and contact
 
-def find_usage_signals(customer_key, usage):
+def find_usage_signals(account_id, usage):
     """Signals from one row of usage data (see usage.get_usage_by_customer)."""
-    signals = [usage_dropped(customer_key, usage), near_plan_limit(customer_key, usage)]
+    signals = [usage_dropped(account_id, usage), near_plan_limit(account_id, usage)]
     return [signal for signal in signals if signal]
 
 
-def usage_dropped(customer_key, usage):
+def usage_dropped(account_id, usage):
     before = usage["visits_previous_4_weeks"]
     now = usage["visits_last_4_weeks"]
     if before <= 0:
@@ -215,10 +217,10 @@ def usage_dropped(customer_key, usage):
     if drop_percent < config.USAGE_DROP_PERCENT:
         return None
     reason = f"Visits logged fell {drop_percent}% in 4 weeks, from {before} to {now}."
-    return build_usage_signal(customer_key, usage, config.USAGE_DROPPED, reason)
+    return build_usage_signal(account_id, usage, config.USAGE_DROPPED, reason)
 
 
-def near_plan_limit(customer_key, usage):
+def near_plan_limit(account_id, usage):
     limit = usage["plan_limit"]
     if limit <= 0:
         return None
@@ -226,17 +228,17 @@ def near_plan_limit(customer_key, usage):
     if used_percent < config.NEAR_PLAN_LIMIT_PERCENT:
         return None
     reason = f"Using {used_percent}% of the plan limit ({usage['care_recipients']} of {limit} care recipients)."
-    return build_usage_signal(customer_key, usage, config.NEAR_PLAN_LIMIT, reason)
+    return build_usage_signal(account_id, usage, config.NEAR_PLAN_LIMIT, reason)
 
 
-def build_usage_signal(customer_key, usage, signal_type, reason):
+def build_usage_signal(account_id, usage, signal_type, reason):
     """Usage signals say "(sample data)" in their reason whenever the data is made up."""
     if usage["is_sample"]:
         reason = f"{reason} (sample data)"
-    return build_signal(signal_type, usage["week_ending"], reason, customer_key, is_sample=usage["is_sample"])
+    return build_signal(signal_type, usage["week_ending"], reason, account_id, is_sample=usage["is_sample"])
 
 
-def no_recent_contact(customer_key, last_contacted_on, today):
+def no_recent_contact(account_id, last_contacted_on, today):
     """Nobody has contacted this account for a long time. A blank date means unknown, so no signal."""
     if not last_contacted_on:
         return None
@@ -244,4 +246,4 @@ def no_recent_contact(customer_key, last_contacted_on, today):
     if days_quiet < config.NO_CONTACT_DAYS:
         return None
     reason = f"No contact for {days_quiet} days (last on {nice_date(last_contacted_on)})."
-    return build_signal(config.NO_RECENT_CONTACT, last_contacted_on, reason, customer_key)
+    return build_signal(config.NO_RECENT_CONTACT, last_contacted_on, reason, account_id)

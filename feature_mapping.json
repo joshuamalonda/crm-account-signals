@@ -1,0 +1,7 @@
+{
+  "medication": {"area_name": "medication", "birdie_feature": "Medicines tracking (eMAR)"},
+  "care_planning": {"area_name": "care planning", "birdie_feature": "SmartPlans"},
+  "staffing_rostering": {"area_name": "staffing and rostering", "birdie_feature": "Rostering"},
+  "governance": {"area_name": "governance", "birdie_feature": "Quality and compliance tools"},
+  "other": {"area_name": "other", "birdie_feature": null}
+}

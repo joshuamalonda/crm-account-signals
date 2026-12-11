@@ -4,6 +4,9 @@ Old format: `currentRatings` and `historicRatings`.
 New format: `assessment`, which also capitalises ratings differently ("Requires Improvement").
 """
 
+import html
+import re
+
 # Higher number = better rating. Keys are lower case so capitalisation never matters
 RATING_RANK = {
     "outstanding": 4,
@@ -47,8 +50,16 @@ def new_format_ratings(location):
                 "rating": service_rating.get("rating") or "",
                 "date": published_on or service_rating.get("assessmentDate"),
                 "report_id": None,
+                "commentary": commentary_text(service_rating),
             })
     return ratings
+
+
+def commentary_text(service_rating):
+    """The inspector's written findings for one assessment, with the HTML tags removed."""
+    sections = [service_rating] + (service_rating.get("keyQuestionRatings") or [])
+    combined = "\n".join(section.get("commentary") or "" for section in sections)
+    return html.unescape(re.sub(r"<[^>]+>", " ", combined)).strip()
 
 
 def latest_rating_change(location):

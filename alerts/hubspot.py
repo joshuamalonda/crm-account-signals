@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from alerts import messages
 from alerts.http_client import send_request
+from alerts.scoring import AT_RISK, EXPANSION_OPPORTUNITY, HEALTHY, WATCH
 
 HUBSPOT_API_BASE_URL = "https://api.hubapi.com"
 # Private apps may make 100 calls per 10 seconds; this pause keeps us far below that
@@ -21,22 +22,35 @@ LATEST_SIGNAL_PROPERTY = "latest_signal"
 EXPECTED_BRANCH_PROPERTY_TYPES = {BRANCH_DATE_PROPERTY: "date", LATEST_SIGNAL_PROPERTY: "string"}
 REQUIRED_SCOPES = ["crm.objects.companies.write"]
 
-ACCOUNT_HEALTH_OPTIONS = ["Healthy", "Needs attention", "Expanding"]
+YES_NO = ["Yes", "No"]
+
+
+def choice_property(name, label, options):
+    """A dropdown property definition."""
+    return {
+        "name": name, "label": label, "type": "enumeration", "fieldType": "select",
+        "options": [{"label": option, "value": option, "displayOrder": position}
+                    for position, option in enumerate(options)],
+    }
+
+
+def text_property(name, label):
+    return {"name": name, "label": label, "type": "string", "fieldType": "textarea"}
+
+
 CUSTOM_COMPANY_PROPERTIES = [
     {"name": "customer_key", "label": "Customer key", "type": "string", "fieldType": "text"},
     {"name": "cqc_provider_ids", "label": "CQC provider IDs", "type": "string", "fieldType": "text"},
-    {
-        "name": "account_health",
-        "label": "Account health",
-        "type": "enumeration",
-        "fieldType": "select",
-        "options": [
-            {"label": option, "value": option, "displayOrder": position}
-            for position, option in enumerate(ACCOUNT_HEALTH_OPTIONS)
-        ],
-    },
-    {"name": "last_signal", "label": "Last signal", "type": "string", "fieldType": "textarea"},
-    {"name": "last_signal_date", "label": "Last signal date", "type": "date", "fieldType": "date"},
+    {"name": "health_score", "label": "Health score", "type": "number", "fieldType": "number"},
+    choice_property("health_band", "Health band", [AT_RISK, EXPANSION_OPPORTUNITY, WATCH, HEALTHY]),
+    choice_property("health_needs_attention", "Health: needs attention", YES_NO),
+    text_property("health_brief", "Health brief"),
+    text_property("top_risk_reason", "Top risk reason"),
+    text_property("top_expansion_reason", "Top expansion reason"),
+    text_property("suggested_next_step", "Suggested next step"),
+    {"name": "health_last_scored", "label": "Health last scored", "type": "date", "fieldType": "date"},
+    {"name": "renewal_date", "label": "Renewal date", "type": "date", "fieldType": "date"},
+    choice_property("renewal_date_is_sample", "Renewal date is sample data", YES_NO),
 ]
 
 
@@ -75,24 +89,38 @@ def company_link(portal_id, company_id):
     return f"https://app.hubspot.com/contacts/{portal_id}/record/0-2/{company_id}"
 
 
-def find_company_id(access_token, customer_key):
-    """Return the id of the company whose customer_key matches, or None if there is none."""
+def find_company(access_token, customer_key, property_names=()):
+    """Return the company record whose customer_key matches, or None if there is none."""
     search_body = {
         "filterGroups": [{"filters": [
             {"propertyName": "customer_key", "operator": "EQ", "value": customer_key},
         ]}],
+        "properties": list(property_names),
         "limit": 1,
     }
     results = call_hubspot("POST", "/crm/v3/objects/companies/search", access_token, search_body)["results"]
-    return results[0]["id"] if results else None
+    return results[0] if results else None
+
+
+def read_account_dates(access_token, customer_key):
+    """The renewal date and last contact date HubSpot holds for a customer (None when unknown)."""
+    company = find_company(access_token, customer_key,
+                           ["renewal_date", "renewal_date_is_sample", "notes_last_contacted"])
+    properties = company["properties"] if company else {}
+    # HubSpot sends dates like "2026-10-01T09:30:00Z"; we only need the day
+    return {
+        "renewal_date": (properties.get("renewal_date") or "")[:10] or None,
+        "renewal_is_sample": properties.get("renewal_date_is_sample") == "Yes",
+        "last_contacted_on": (properties.get("notes_last_contacted") or "")[:10] or None,
+    }
 
 
 def upsert_company(access_token, company_properties):
     """Update the company with this customer_key, or create it if it does not exist. Returns its id."""
-    company_id = find_company_id(access_token, company_properties["customer_key"])
-    if company_id:
-        update_company_properties(access_token, company_id, company_properties)
-        return company_id
+    company = find_company(access_token, company_properties["customer_key"])
+    if company:
+        update_company_properties(access_token, company["id"], company_properties)
+        return company["id"]
     created_company = call_hubspot("POST", "/crm/v3/objects/companies", access_token,
                                    {"properties": company_properties})
     return created_company["id"]
@@ -145,18 +173,25 @@ def token_scopes(access_token):
     return token_details.get("scopes", [])
 
 
-def build_company_properties(customer, account_health, latest_signal):
-    """The property values we write for one customer. Signal fields are left alone if there is no signal."""
-    company_properties = {
-        "name": customer["company_name"],
-        "customer_key": customer["customer_key"],
-        "cqc_provider_ids": ";".join(customer["cqc_provider_ids"]),
-        "account_health": account_health,
+def build_health_properties(account):
+    """The property values we write for one account. An empty string clears a field."""
+    health, notes = account["health"], account["notes"]
+    top_risk = health["risk_reasons"][0] if health["risk_reasons"] else None
+    top_expansion = health["expansion_reasons"][0] if health["expansion_reasons"] else None
+    brief = notes["brief"] if notes else "No warning signs or growth signals found."
+    return {
+        "name": account["company_name"],
+        "customer_key": account["customer_key"],
+        "cqc_provider_ids": ";".join(account["provider_ids"]),
+        "health_score": str(health["health_score"]),
+        "health_band": health["band"],
+        "health_needs_attention": "Yes" if health["needs_attention"] else "No",
+        "health_brief": messages.label_if_sample(brief, account),
+        "top_risk_reason": messages.reason_text(top_risk) if top_risk else "",
+        "top_expansion_reason": messages.reason_text(top_expansion) if top_expansion else "",
+        "suggested_next_step": messages.next_step_text(account),
+        "health_last_scored": account["scored_on"],
     }
-    if latest_signal:
-        company_properties["last_signal"] = f"{latest_signal['label']}: {latest_signal['reason']}"
-        company_properties["last_signal_date"] = latest_signal["signal_date"]
-    return company_properties
 
 
 def create_task(access_token, company_id, subject, body, today):

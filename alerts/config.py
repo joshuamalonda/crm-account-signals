@@ -69,3 +69,9 @@ FOUNDING_PERIOD_DAYS = 30
 USAGE_DROP_PERCENT = 30
 NEAR_PLAN_LIMIT_PERCENT = 90
 NO_CONTACT_DAYS = 60
+
+# ---- OpenAI ----
+OPENAI_MODEL = "gpt-6-luna"  # a cheap model
+# US dollars per million tokens, from third-party price lists (Dec 2026). Check OpenAI's pricing page
+OPENAI_INPUT_PRICE_PER_MILLION = 0.10
+OPENAI_OUTPUT_PRICE_PER_MILLION = 0.50
