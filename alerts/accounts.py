@@ -124,6 +124,9 @@ def build_evidence(account):
         if reason not in reasons:
             reasons.append(reason)
 
+    # The draft message has to be about the same event the task title leads with
+    title_signal = messages.newest_dated_signal(health) if health["needs_attention"] else None
+
     placeholders = {"[company]": account["company_name"]}
     items = []
     for reason in reasons:
@@ -136,7 +139,10 @@ def build_evidence(account):
                 placeholders[f"[place {len(placeholders)}]"] = place
         if reason["signal_type"] == config.RATING_DROPPED and account["weak_area"]:
             text += " " + messages.weak_area_text(account["weak_area"])
-        items.append({"kind": evidence_kind(reason), "text": text})
+        item = {"kind": evidence_kind(reason), "text": text}
+        if reason is title_signal:
+            item["draft_topic"] = True
+        items.append(item)
     if health["renewal_doubled_risk"]:
         items.append({"kind": "renewal", "text": messages.renewal_text(account)})
     evidence = [{"id": f"S{number}", **item} for number, item in enumerate(items, start=1)]

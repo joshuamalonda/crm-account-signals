@@ -21,7 +21,7 @@ from alerts.settings import AI_RESULTS_FOLDER
 
 ACCOUNT_CACHE_FOLDER = AI_RESULTS_FOLDER / "accounts"
 # Change this when the instructions change, so old cached answers are not reused
-PROMPT_VERSION = "10"
+PROMPT_VERSION = "11"
 NEXT_STEP_ACTIONS = ["call", "email", "review meeting"]
 MAX_BRIEF_SENTENCES = 3
 
@@ -65,15 +65,20 @@ next_step: one action (call, email or review meeting) and a one-line reason that
 draft_message: a short message to the customer for the CSM to edit, under 45 words. Write it the way a
 friendly person would actually type it, in British English, with contractions.
 Start "Hi [first name]," on its own line and end with "[your name]" on its own line.
-It is about ONE topic only, the one in S1.
+It is about ONE topic only: the item marked "draft_topic", or S1 if none is marked.
+Call that item the topic. The rules below are about the topic, even when it is not S1.
 - Call a branch "your [place 1] branch". Never write [company], brackets around a name, or the brand name.
 - Do not quote dates or official wording such as "registered", "deregistered" or "from another provider".
-- If S1 is growth, congratulate them and ask how it's going.
-- If S1 is new registrations, don't congratulate. Say you saw the new [place 1] branch and ask how setup is going.
-- If S1 is a warning sign, check in kindly and offer help, without sounding like you are monitoring them.
+- If the topic is growth, congratulate them and ask how it's going.
+- If the topic is new registrations, don't congratulate. Say you saw the new branch and ask how setup is going.
+- If the topic is a warning sign, check in kindly and offer help, without sounding like you are monitoring them.
+- If the topic is a branch with no registered manager, name that branch and offer help with compliance
+  while they recruit a registered manager.
+- If the topic is a change of owner or director, or overdue accounts, send a general check-in that
+  does not mention it.
 - Never mention scores, risk, closures, usage numbers, ownership, directors, overdue accounts or "sample data".
 - Never name a product or feature. This is a check-in, not a sales message.
-- If S1 is a branch that closed or went dormant, do not name or hint at that branch.
+- If the topic is a branch that closed or went dormant, do not name or hint at that branch.
 End with one open question.
 
 Tone examples (copy the style, not the facts):
