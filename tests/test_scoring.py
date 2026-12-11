@@ -59,7 +59,7 @@ class CountingTests(unittest.TestCase):
 
     def test_risk_and_expansion_are_scored_separately(self):
         health = score_account([signal(config.NEW_OWNER), signal(config.NEW_BRANCH)], TODAY)
-        self.assertEqual((health["risk_score"], health["expansion_score"]), (35, 30))
+        self.assertEqual((health["risk_score"], health["expansion_score"]), (40, 30))
 
 
 class CombinationTests(unittest.TestCase):
@@ -82,7 +82,7 @@ class CombinationTests(unittest.TestCase):
 
     def test_director_change_counts_next_to_another_risk(self):
         health = score_account([signal(config.DIRECTOR_CHANGE), signal(config.NEW_OWNER)], TODAY)
-        self.assertEqual(health["risk_score"], 40)
+        self.assertEqual(health["risk_score"], 45)
 
     def test_quiet_contact_does_not_unlock_a_director_change(self):
         health = score_account([signal(config.DIRECTOR_CHANGE), signal(config.NO_RECENT_CONTACT)], TODAY)
@@ -114,7 +114,7 @@ class BandTests(unittest.TestCase):
 
     def test_watch_from_20_to_39(self):
         self.assertEqual(self.band_for(config.BRANCH_CLOSED), "Watch")
-        self.assertEqual(self.band_for(config.NEW_OWNER), "Watch")
+        self.assertEqual(self.band_for(config.RATING_DROPPED), "Watch")
 
     def test_at_risk_from_40(self):
         self.assertEqual(self.band_for(config.USAGE_DROPPED), "At risk")
@@ -157,6 +157,10 @@ class TaskIsDueTests(unittest.TestCase):
     def test_a_renewal_within_90_days_makes_a_task_due(self):
         self.assertTrue(self.old_account(days_from_today(90))["task_is_due"])
         self.assertFalse(self.old_account(days_from_today(91))["task_is_due"])
+
+    def test_a_recent_new_owner_alone_makes_a_task_due(self):
+        health = score_account([signal(config.NEW_OWNER, 43)], TODAY)
+        self.assertEqual((health["band"], health["task_is_due"]), ("At risk", True))
 
     def test_quiet_contact_is_not_news(self):
         health = self.old_account(extra_signals=[signal(config.NO_RECENT_CONTACT, 70)])

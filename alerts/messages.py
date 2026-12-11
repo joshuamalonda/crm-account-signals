@@ -3,7 +3,7 @@
 import html
 
 from alerts import config
-from alerts.dates import nice_date
+from alerts.dates import nice_date, short_date
 
 # Every task the engine creates starts with this, so the demo reset can find them
 TASK_TAG = "[Account Health]"
@@ -56,14 +56,41 @@ def next_step_text(account):
     return label_if_sample(f"{notes['next_step_action'].capitalize()}: {notes['next_step_reason']}", account)
 
 
-def headline(health):
-    """What kind of task this is, in a few words."""
+def headline(account):
+    """E.g. "New Exampleton branch registered 12 Oct | At risk: Leeds rated Requires Improvement".
+
+    The newest dated signal comes first, then the band and the main reason.
+    """
+    health = account["health"]
+    newest, main = newest_dated_signal(health), main_reason(health)
+    band_and_reason = band_label(health)
+    # No need to say the same thing twice when the newest signal is also the main reason
+    if main != newest:
+        band_and_reason += f": {main['summary']}"
+    if not newest:
+        return band_and_reason
+    return f"{newest['summary']} {short_date(newest['signal_date'], account['scored_on'])} | {band_and_reason}"
+
+
+def newest_dated_signal(health):
+    """The most recent event. Ongoing conditions such as "no recent contact" are not events."""
+    events = [reason for reason in health["risk_reasons"] + health["expansion_reasons"]
+              if reason["signal_type"] not in config.SIGNALS_THAT_ARE_NEVER_NEW]
+    return max(events, key=lambda reason: reason["signal_date"], default=None)
+
+
+def band_label(health):
+    """What kind of task this is. A manager vacancy on its own is about support, not churn."""
     if health["vacancy_only"]:
-        support = "may need support while they recruit a registered manager"
-        return f"Expansion opportunity, and {support}" if health["is_expansion_opportunity"] else support.capitalize()
-    if health["is_at_risk"] and health["is_expansion_opportunity"]:
-        return "At risk, with a chance to expand"
+        return "Expansion opportunity, may need support" if health["is_expansion_opportunity"] else "May need support"
     return "At risk" if health["is_at_risk"] else "Expansion opportunity"
+
+
+def main_reason(health):
+    """The strongest reason behind the band."""
+    if health["is_at_risk"] or not health["is_expansion_opportunity"]:
+        return health["risk_reasons"][0]
+    return health["expansion_reasons"][0]
 
 
 def top_reasons(health):
@@ -90,14 +117,15 @@ def by_strength(reasons):
 
 def build_task(account):
     """The subject and body of the one task for this account."""
-    subject = f"{TASK_TAG} {account['company_name']}: {headline(account['health'])}"
+    subject = f"{TASK_TAG} {headline(account)} | {account['company_name']}"
     return {"subject": label_if_sample(subject, account), "body": task_body(account)}
 
 
 def task_body(account):
     """HubSpot stores the task body as HTML: escape every piece of text, then join lines with <br>."""
     health, notes = account["health"], account["notes"]
-    lines = ["<b>Why</b>"]
+    first_line = label_if_sample(headline(account), account)
+    lines = [f"<b>{html.escape(first_line)}</b>", "", "<b>Why</b>"]
     for number, reason in enumerate(top_reasons(health), start=1):
         lines.append(html.escape(f"{number}. {reason_text(reason)}"))
         if reason["link"]:

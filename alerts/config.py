@@ -22,7 +22,7 @@ NEAR_PLAN_LIMIT = "near_plan_limit"
 # ---- How much each signal counts ----
 RISK_WEIGHTS = {
     USAGE_DROPPED: 40,
-    NEW_OWNER: 35,
+    NEW_OWNER: 40,  # enough on its own to be At risk, so a recent change of owner gets a task
     RATING_DROPPED: 30,
     ACCOUNTS_OR_INSOLVENCY: 30,
     BRANCH_DORMANT: 25,

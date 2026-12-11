@@ -69,6 +69,10 @@ def build_location_signal(location, signal_type, signal_date, reason, page="", l
     )
 
 
+def town_of(location):
+    return location.get("postalAddressTownCity") or location.get("name")
+
+
 def place_name(location):
     return f"{location.get('name')} ({location.get('postalAddressTownCity')})"
 
@@ -85,7 +89,8 @@ def rating_dropped(location):
     return build_location_signal(location, config.RATING_DROPPED, got_worse_on, reason,
                                  page="/reports", link_label="CQC report",
                                  report_id=latest["report_id"], report_commentary=latest.get("commentary"),
-                                 report_date=latest["date"])
+                                 report_date=latest["date"],
+                                 summary=f"{town_of(location)} rated {latest['rating'].title()}")
 
 
 def rating_improved(location):
@@ -99,7 +104,8 @@ def rating_improved(location):
     reason = (f"{place_name(location)} improved to {latest['rating']} on {nice_date(latest['date'])}, "
               f"up from {previous['rating']}.")
     return build_location_signal(location, config.RATING_IMPROVED, latest["date"], reason,
-                                 page="/reports", link_label="CQC report")
+                                 page="/reports", link_label="CQC report",
+                                 summary=f"{town_of(location)} improved to {latest['rating'].title()}")
 
 
 def manager_left(location):
@@ -112,7 +118,8 @@ def manager_left(location):
     if days_open_before_gap <= config.MANAGER_GRACE_DAYS:
         return None
     reason = f"{place_name(location)} has had no registered manager since {nice_date(absent_since)}."
-    return build_location_signal(location, config.MANAGER_LEFT, absent_since, reason)
+    return build_location_signal(location, config.MANAGER_LEFT, absent_since, reason,
+                                 summary=f"{town_of(location)} registered manager left")
 
 
 def branch_dormant(location):
@@ -123,7 +130,8 @@ def branch_dormant(location):
     if not started_on or (ended_on and ended_on >= started_on):
         return None
     reason = f"{place_name(location)} has been dormant (not providing care) since {nice_date(started_on)}."
-    return build_location_signal(location, config.BRANCH_DORMANT, started_on, reason)
+    return build_location_signal(location, config.BRANCH_DORMANT, started_on, reason,
+                                 summary=f"{town_of(location)} branch went dormant")
 
 
 def branch_closed(location):
@@ -134,7 +142,8 @@ def branch_closed(location):
     if relationships_of_type(location, "HSCA Successor"):
         return None
     reason = f"{place_name(location)} closed (deregistered from CQC) on {nice_date(closed_on)}."
-    return build_location_signal(location, config.BRANCH_CLOSED, closed_on, reason)
+    return build_location_signal(location, config.BRANCH_CLOSED, closed_on, reason,
+                                 summary=f"{town_of(location)} branch closed")
 
 
 def new_branch(location):
@@ -143,7 +152,8 @@ def new_branch(location):
     if not registered_on or relationships_of_type(location, "HSCA Predecessor"):
         return None
     reason = f"New branch {place_name(location)} was registered on {nice_date(registered_on)}."
-    return build_location_signal(location, config.NEW_BRANCH, registered_on, reason, link_label="CQC registration")
+    return build_location_signal(location, config.NEW_BRANCH, registered_on, reason, link_label="CQC registration",
+                                 summary=f"New {town_of(location)} branch registered")
 
 
 def acquisition(location, own_location_ids):
@@ -158,7 +168,8 @@ def acquisition(location, own_location_ids):
     if not registered_on or not taken_over_from:
         return None
     reason = f"Took over {place_name(location)} from another provider on {nice_date(registered_on)}."
-    return build_location_signal(location, config.ACQUISITION, registered_on, reason, link_label="CQC registration")
+    return build_location_signal(location, config.ACQUISITION, registered_on, reason, link_label="CQC registration",
+                                 summary=f"{town_of(location)} branch taken over")
 
 
 def relationships_of_type(location, relationship_type):
@@ -174,29 +185,31 @@ def find_company_signals(company_facts):
         signals.append(build_company_signal(
             company_facts, config.NEW_OWNER, changed_on,
             f"A new owner (person with significant control) was recorded on {nice_date(changed_on)}.",
-            "/persons-with-significant-control"))
+            "/persons-with-significant-control", "New owner recorded"))
     for changed_on in company_facts["director_change_dates"]:
         signals.append(build_company_signal(
             company_facts, config.DIRECTOR_CHANGE, changed_on,
-            f"A director joined or left on {nice_date(changed_on)}.", "/officers"))
+            f"A director joined or left on {nice_date(changed_on)}.", "/officers", "Director joined or left"))
     if company_facts["accounts_overdue_since"]:
         overdue_since = company_facts["accounts_overdue_since"]
         signals.append(build_company_signal(
             company_facts, config.ACCOUNTS_OR_INSOLVENCY, overdue_since,
-            f"Company accounts are overdue (due {nice_date(overdue_since)}).", ""))
+            f"Company accounts are overdue (due {nice_date(overdue_since)}).", "", "Company accounts overdue"))
     for started_on in company_facts["insolvency_dates"]:
         signals.append(build_company_signal(
             company_facts, config.ACCOUNTS_OR_INSOLVENCY, started_on,
-            f"An insolvency event is recorded on {nice_date(started_on)}.", "/insolvency"))
+            f"An insolvency event is recorded on {nice_date(started_on)}.", "/insolvency",
+            "Insolvency event recorded"))
     return signals
 
 
-def build_company_signal(company_facts, signal_type, signal_date, reason, page):
+def build_company_signal(company_facts, signal_type, signal_date, reason, page, summary):
     company_number = company_facts["company_number"]
     return build_signal(
         signal_type, signal_date, reason, company_number,
         link=f"{COMPANIES_HOUSE_WEBSITE_URL}/company/{company_number}{page}",
         link_label="Companies House",
+        summary=summary,
     )
 
 
@@ -217,7 +230,8 @@ def usage_dropped(account_id, usage):
     if drop_percent < config.USAGE_DROP_PERCENT:
         return None
     reason = f"Visits logged fell {drop_percent}% in 4 weeks, from {before} to {now}."
-    return build_usage_signal(account_id, usage, config.USAGE_DROPPED, reason)
+    return build_usage_signal(account_id, usage, config.USAGE_DROPPED, reason,
+                              f"Visits logged down {drop_percent}%")
 
 
 def near_plan_limit(account_id, usage):
@@ -228,14 +242,16 @@ def near_plan_limit(account_id, usage):
     if used_percent < config.NEAR_PLAN_LIMIT_PERCENT:
         return None
     reason = f"Using {used_percent}% of the plan limit ({usage['care_recipients']} of {limit} care recipients)."
-    return build_usage_signal(account_id, usage, config.NEAR_PLAN_LIMIT, reason)
+    return build_usage_signal(account_id, usage, config.NEAR_PLAN_LIMIT, reason,
+                              f"{used_percent}% of plan limit used")
 
 
-def build_usage_signal(account_id, usage, signal_type, reason):
+def build_usage_signal(account_id, usage, signal_type, reason, summary):
     """Usage signals say "(sample data)" in their reason whenever the data is made up."""
     if usage["is_sample"]:
         reason = f"{reason} (sample data)"
-    return build_signal(signal_type, usage["week_ending"], reason, account_id, is_sample=usage["is_sample"])
+    return build_signal(signal_type, usage["week_ending"], reason, account_id,
+                        is_sample=usage["is_sample"], summary=summary)
 
 
 def no_recent_contact(account_id, last_contacted_on, today):
@@ -246,4 +262,5 @@ def no_recent_contact(account_id, last_contacted_on, today):
     if days_quiet < config.NO_CONTACT_DAYS:
         return None
     reason = f"No contact for {days_quiet} days (last on {nice_date(last_contacted_on)})."
-    return build_signal(config.NO_RECENT_CONTACT, last_contacted_on, reason, account_id)
+    return build_signal(config.NO_RECENT_CONTACT, last_contacted_on, reason, account_id,
+                        summary="No recent contact")
