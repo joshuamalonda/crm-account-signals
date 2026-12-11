@@ -124,7 +124,7 @@ def build_evidence(account):
         if reason not in reasons:
             reasons.append(reason)
 
-    # The draft message has to be about the same event the task title leads with
+    # The next step has to be about the same event the task title leads with
     title_signal = messages.newest_dated_signal(health) if health["needs_attention"] else None
 
     placeholders = {"[company]": account["company_name"]}
@@ -141,7 +141,7 @@ def build_evidence(account):
             text += " " + messages.weak_area_text(account["weak_area"])
         item = {"kind": evidence_kind(reason), "text": text}
         if reason is title_signal:
-            item["draft_topic"] = True
+            item["title_topic"] = True
         items.append(item)
     if health["renewal_doubled_risk"]:
         items.append({"kind": "renewal", "text": messages.renewal_text(account)})

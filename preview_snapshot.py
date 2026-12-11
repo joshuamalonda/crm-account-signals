@@ -30,16 +30,14 @@ def main():
 
 
 def print_account(account):
-    health, notes = account["health"], account["notes"]
+    health = account["health"]
     print(f"\n{'=' * 70}\n{account['company_name']}")
     print(f"{health['band']}  |  health score {health['health_score']}")
     print("\nReasons:")
     for reason in health["risk_reasons"] + health["expansion_reasons"]:
         print(f"  - {messages.reason_text(reason)}")
     print(f"\nBrief:\n  {account['company_properties']['health_brief']}")
-    print("\nSuggested message:")
-    for line in notes["draft_message"].splitlines():
-        print(f"  {line}")
+    print(f"\nSuggested next step:\n  {account['company_properties']['suggested_next_step']}")
     if not account["task"]:
         print("\nNo task for this account.")
         return

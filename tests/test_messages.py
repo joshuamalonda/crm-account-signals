@@ -12,7 +12,7 @@ def account_with(*signals):
     health = score_account(list(signals), TODAY)
     return {"company_name": "Fake Care", "health": health, "scored_on": TODAY.isoformat(),
             "uses_sample_data": False, "renewal_is_sample": False, "weak_area": None,
-            "notes": {"draft_message": "Hi", "next_step_action": "call", "next_step_reason": "Check in."}}
+            "notes": {"next_step": "Call the Leeds branch."}}
 
 
 def signal(signal_type, signal_date, summary):
@@ -30,6 +30,11 @@ class HeadlineTests(unittest.TestCase):
         headline = "New Exampleton branch registered 12 Oct | At risk: Leeds rated Requires Improvement"
         self.assertEqual(task["subject"], f"[Account Health] {headline} | Fake Care")
         self.assertTrue(task["body"].startswith(f"<b>{headline}</b>"))
+
+    def test_task_has_a_next_step_and_no_message_to_send(self):
+        body = messages.build_task(account_with(OLD_DROP, OLD_VACANCY, NEW_BRANCH))["body"]
+        self.assertIn("<b>Suggested next step</b><br>Call the Leeds branch.", body)
+        self.assertNotIn("message", body.lower())
 
     def test_main_reason_is_not_repeated_when_it_is_the_newest(self):
         owner = signal(config.NEW_OWNER, "2026-10-29", "New owner recorded")

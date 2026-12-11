@@ -50,11 +50,11 @@ def renewal_text(account):
 
 
 def next_step_text(account):
-    """One line such as "Call: their rating dropped." """
+    """What the CSM should do, e.g. "Call the York branch about recruitment support." """
     notes = account["notes"]
     if not notes or not account["health"]["needs_attention"]:
         return "No action needed."
-    return label_if_sample(f"{notes['next_step_action'].capitalize()}: {notes['next_step_reason']}", account)
+    return label_if_sample(notes["next_step"], account)
 
 
 def headline(account):
@@ -124,7 +124,7 @@ def build_task(account):
 
 def task_body(account):
     """HubSpot stores the task body as HTML: escape every piece of text, then join lines with <br>."""
-    health, notes = account["health"], account["notes"]
+    health = account["health"]
     first_line = label_if_sample(headline(account), account)
     lines = [f"<b>{html.escape(first_line)}</b>", "", "<b>Why</b>"]
     for number, reason in enumerate(top_reasons(health), start=1):
@@ -136,8 +136,6 @@ def task_body(account):
     if health["days_to_renewal"] is not None:
         lines += ["", html.escape(renewal_text(account))]
     lines += ["", "<b>Suggested next step</b>", html.escape(next_step_text(account))]
-    message_heading = label_if_sample("Suggested first message (edit before sending; nothing is sent for you)", account)
-    lines += ["", f"<b>{message_heading}</b>", html.escape(notes["draft_message"]).replace("\n", "<br>")]
     lines += ["", html.escape(f"Scored on {nice_date(account['scored_on'])}.")]
     return "<br>".join(lines)
 

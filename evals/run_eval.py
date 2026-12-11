@@ -37,7 +37,7 @@ def main():
 def check_notes(notes, account):
     if notes["from_template"]:
         return ["the AI was not used (template fallback), so nothing was tested"]
-    output_text = "\n".join([notes["brief"], notes["next_step_reason"], notes["draft_message"]])
+    output_text = "\n".join([notes["brief"], notes["next_step"]])
     evidence_text = " ".join([account["company"], *(item["text"] for item in account["evidence"])])
     return find_unsupported_facts(output_text, evidence_text)
 

@@ -11,7 +11,7 @@ MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 NUMBER_WORDS = {"two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
                 "nine": "9", "ten": "10", "twelve": "12", "twenty": "20"}
 # Capitalised words the writer is always allowed to use
-ALLOWED_NAMES = {"hi", "i", "birdie", "cqc", "csm", "congratulations"}
+ALLOWED_NAMES = {"i", "birdie", "cqc", "csm"}
 # If the output talks about an event, the evidence must mention it too
 EVENT_WORDS = {
     "a closure": r"\bclos(ed|ure|ing)\b",
@@ -29,7 +29,6 @@ IMPLIED_BY = {"staff": r"registered manager"}
 
 def find_unsupported_facts(output_text, evidence_text):
     """Return a list of problems. An empty list means nothing suspicious was found."""
-    output_text = output_text.replace("[first name]", "").replace("[your name]", "")
     return (unsupported_numbers(output_text, evidence_text)
             + unsupported_months(output_text, evidence_text)
             + unsupported_names(output_text, evidence_text)

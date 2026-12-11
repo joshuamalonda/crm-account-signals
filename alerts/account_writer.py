@@ -1,4 +1,4 @@
-"""Ask OpenAI for the words a CSM reads: an account brief, a next step and a draft message.
+"""Ask OpenAI for the words a CSM reads: an account brief and a suggested next step.
 
 Guardrails:
 - The model only sees the evidence we give it, and every part must say which signals it used.
@@ -6,7 +6,7 @@ Guardrails:
   so the cache in data/ai/ never names a customer.
 - Answers are cached by the evidence, so the same account and signals are never paid for twice.
 - If OpenAI fails or the answer breaks a rule, a plain template is used instead.
-Nothing here sends anything to a customer.
+Nothing here is written to, or sent to, a customer.
 """
 
 import hashlib
@@ -21,8 +21,9 @@ from alerts.settings import AI_RESULTS_FOLDER
 
 ACCOUNT_CACHE_FOLDER = AI_RESULTS_FOLDER / "accounts"
 # Change this when the instructions change, so old cached answers are not reused
-PROMPT_VERSION = "11"
-NEXT_STEP_ACTIONS = ["call", "email", "review meeting"]
+PROMPT_VERSION = "12"
+# A next step must start with one of these, so it reads as an action and not a script
+NEXT_STEP_VERBS = ("Call ", "Email ", "Book ")
 MAX_BRIEF_SENTENCES = 3
 
 SIGNAL_ID_LIST = {"type": "array", "items": {"type": "string"}}
@@ -36,63 +37,49 @@ def object_schema(**properties):
 
 NOTES_SCHEMA = object_schema(
     brief_sentences={"type": "array", "items": object_schema(sentence={"type": "string"}, signal_ids=SIGNAL_ID_LIST)},
-    next_step=object_schema(action={"type": "string", "enum": NEXT_STEP_ACTIONS},
-                            reason={"type": "string"}, signal_ids=SIGNAL_ID_LIST),
-    draft_message=object_schema(text={"type": "string"}, signal_ids=SIGNAL_ID_LIST),
+    next_step=object_schema(action={"type": "string"}, signal_ids=SIGNAL_ID_LIST),
 )
 
 INSTRUCTIONS = """You help a customer success manager (CSM) at Birdie, a software company for homecare providers.
 You get a JSON list of evidence about one customer. Each item has an id and a kind. S1 matters most.
+Everything you write is internal: only the CSM reads it.
 
 Rules:
 - Use ONLY facts in the evidence. Never add names, numbers, dates, places, causes or feelings that are not there.
 - Write numbers as digits, and never work out new numbers (no sums, differences or totals).
 - Every part of your answer must list the ids of the evidence it relies on.
 - Keep placeholders like [company] and [place 1] exactly as written. A branch is "the [place 1] branch".
-- Some evidence is marked "(sample data)". In the brief and next step, write "(sample data)" right after
+- Some evidence is marked "(sample data)". In the brief, write "(sample data)" right after
   facts from those items, and never after a fact from any other item.
 - An item of kind "new registrations" is not proof of growth. Give the number of branches, say none has a
   predecessor on CQC, and never use the words growth, growing or expansion about it.
 
 brief_sentences: 2 or 3 short, plain sentences telling the CSM what is going on. Cover the two or three
 most important items, not only S1, with their numbers and places. State facts; give no advice.
-The brief is internal, so name sensitive things plainly (a closure, a new owner, overdue accounts).
+Name sensitive things plainly (a closure, a new owner, overdue accounts).
 Never refer to "the evidence", "items" or "cases", and never write an id like S1 or its kind in your text.
 Don't pad or repeat: a single fact needs only a single sentence.
 
-next_step: one action (call, email or review meeting) and a one-line reason that says what to do about S1.
+next_step.action: ONE plain instruction to the CSM, under 20 words.
+It is about the item marked "title_topic", or S1 if none is marked, and nothing else.
+- Start with "Call", "Email" or "Book", then say who or which branch, and what it is about.
+- It is a to-do, not a script: no greeting, no quoted words, no questions, and never "you" or "your".
+- Do not include numbers, dates or "(sample data)".
 
-draft_message: a short message to the customer for the CSM to edit, under 45 words. Write it the way a
-friendly person would actually type it, in British English, with contractions.
-Start "Hi [first name]," on its own line and end with "[your name]" on its own line.
-It is about ONE topic only: the item marked "draft_topic", or S1 if none is marked.
-Call that item the topic. The rules below are about the topic, even when it is not S1.
-- Call a branch "your [place 1] branch". Never write [company], brackets around a name, or the brand name.
-- Do not quote dates or official wording such as "registered", "deregistered" or "from another provider".
-- If the topic is growth, congratulate them and ask how it's going.
-- If the topic is new registrations, don't congratulate. Say you saw the new branch and ask how setup is going.
-- If the topic is a warning sign, check in kindly and offer help, without sounding like you are monitoring them.
-- If the topic is a branch with no registered manager, name that branch and offer help with compliance
-  while they recruit a registered manager.
-- If the topic is a change of owner or director, or overdue accounts, send a general check-in that
-  does not mention it.
-- Never mention scores, risk, closures, usage numbers, ownership, directors, overdue accounts or "sample data".
-- Never name a product or feature. This is a check-in, not a sales message.
-- If the topic is a branch that closed or went dormant, do not name or hint at that branch.
-End with one open question.
-
-Tone examples (copy the style, not the facts):
-"Hi [first name],\n\nCongratulations on the new [place 1] branch! How's it settling in?\n\n[your name]"
-"Hi [first name],\n\nJust checking in to see how things are going. Is there anything we could take off your plate at the moment?\n\n[your name]"
+Examples (copy the style, not the facts):
+"Call the [place 1] branch about recruitment support while they have no registered manager."
+"Call [company] to find out why logged visits have fallen."
+"Email [company] to introduce Birdie to the new owner."
+"Book a review meeting with [company] about plan capacity."
 """
 
 SUPPORT_ONLY_NOTE = """
 This customer's only warning sign is that a registered manager has left. Treat it as "may need support",
-not as a risk of losing them. For example, offer help with compliance while they recruit."""
+not as a risk of losing them."""
 
 
 def write_account_notes(evidence, placeholders, support_only, openai_api_key):
-    """Return {"brief", "next_step_action", "next_step_reason", "draft_message", "from_template"}.
+    """Return {"brief", "next_step", "from_template"}.
 
     evidence is a list of {"id", "text"}; placeholders maps e.g. "[company]" to the real name.
     """
@@ -101,12 +88,10 @@ def write_account_notes(evidence, placeholders, support_only, openai_api_key):
         answer = ask_with_cache(hidden_evidence, support_only, openai_api_key)
     except (ApiError, requests.RequestException, ValueError, KeyError) as error:
         print(f"  OpenAI unavailable, using the plain template instead ({type(error).__name__})")
-        return template_notes(evidence, placeholders, support_only)
+        return template_notes(evidence, support_only)
     return {
         "brief": restore_names(" ".join(item["sentence"] for item in answer["brief_sentences"]), placeholders),
-        "next_step_action": answer["next_step"]["action"],
-        "next_step_reason": restore_names(answer["next_step"]["reason"], placeholders),
-        "draft_message": restore_names(answer["draft_message"]["text"], placeholders),
+        "next_step": restore_names(answer["next_step"]["action"], placeholders),
         "from_template": False,
     }
 
@@ -131,12 +116,14 @@ def check_answer(answer, known_ids):
     """Reject an answer that is the wrong length or has a claim not tied to real evidence."""
     if not 1 <= len(answer["brief_sentences"]) <= MAX_BRIEF_SENTENCES:
         raise ValueError("The brief must be at most 3 sentences")
-    for part in answer["brief_sentences"] + [answer["next_step"], answer["draft_message"]]:
+    for part in answer["brief_sentences"] + [answer["next_step"]]:
         if not part["signal_ids"] or not set(part["signal_ids"]) <= known_ids:
             raise ValueError("A claim does not point to real evidence")
         written = " ".join(value for value in part.values() if isinstance(value, str))
         if re.search(r"\bS\d+\b", written):
             raise ValueError("The text mentions an internal id")
+    if not answer["next_step"]["action"].startswith(NEXT_STEP_VERBS):
+        raise ValueError("The next step must be an action for the CSM")
 
 
 def hide_names(text, placeholders):
@@ -152,19 +139,14 @@ def restore_names(text, placeholders):
     return text
 
 
-def template_notes(evidence, placeholders, support_only):
+def template_notes(evidence, support_only):
     """Plain wording used when the AI cannot be reached. It only repeats the evidence."""
     if support_only:
-        action, reason = "email", "Offer support while they recruit a registered manager."
-        question = ("I saw you may be recruiting a registered manager. Would some help keeping on top of "
-                    "compliance in the meantime be useful?")
+        next_step = "Email the customer to offer support while they recruit a registered manager."
     else:
-        action, reason = "call", "Talk through the recent changes listed below."
-        question = "How are things going at the moment, and is there anything we can help with?"
+        next_step = "Call the customer about the recent changes listed in this task."
     return {
         "brief": " ".join(item["text"] for item in evidence[:2]),
-        "next_step_action": action,
-        "next_step_reason": reason,
-        "draft_message": f"Hi [first name],\n\nJust checking in. {question}\n\n[your name]",
+        "next_step": next_step,
         "from_template": True,
     }
